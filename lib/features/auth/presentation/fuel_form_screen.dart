@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:aurora_drilling_report/data/local/db/app_database.dart';
@@ -112,10 +113,19 @@ class _DrillingFuelFormState extends ConsumerState<DrillingFuelForm> {
   bool _loadingReferences = true;
   String? _referenceError;
 
+  // References capturees une seule fois : elles restent utilisables meme
+  // lorsque le widget est demonte (dispose), contrairement a `ref`.
+  late final ReportDraftNotifier _draftNotifier;
+  late final AppDatabase _database;
+  int? _feuilleLocalId;
+
   @override
   void initState() {
     super.initState();
+    _draftNotifier = ref.read(reportDraftProvider.notifier);
+    _database = ref.read(appDatabaseProvider);
     final draft = ref.read(reportDraftProvider);
+    _feuilleLocalId = draft.currentFeuilleLocalId;
     if (draft.fuelLogs.isNotEmpty) {
       _items.addAll(draft.fuelLogs.map(_FuelLogDraft.fromReportDraft));
     }
@@ -124,9 +134,10 @@ class _DrillingFuelFormState extends ConsumerState<DrillingFuelForm> {
 
   @override
   void dispose() {
-    // Ne pas appeler _persistDraft() ici : il fait ref.read(...notifier), et ref
-    // est deja invalide pendant finalizeTree -> StateError "Cannot use ref after
-    // the widget was disposed". Le draft est deja persiste a chaque onChanged.
+    // Filet de securite : on ecrit l'etat courant en base avant de detruire
+    // les controleurs. On utilise les references capturees dans initState,
+    // car `ref` n'est plus utilisable pendant finalizeTree.
+    unawaited(_persistFuelRowsToDatabase());
     for (final item in _items) {
       item.dispose();
     }
@@ -257,26 +268,21 @@ class _DrillingFuelFormState extends ConsumerState<DrillingFuelForm> {
     return null;
   }
 
-  void _persistDraft() {
-    if (!mounted) {
-      return;
+  Future<void> _persistDraft() async {
+    if (mounted) {
+      _feuilleLocalId = ref.read(reportDraftProvider).currentFeuilleLocalId;
     }
-    ref
-        .read(reportDraftProvider.notifier)
-        .setFuelLogs(
-          _items.map((item) => item.toReportDraft()).toList(growable: false),
-        );
-    Future.microtask(_autoSaveFuelLogs);
+    _draftNotifier.setFuelLogs(
+      _items.map((item) => item.toReportDraft()).toList(growable: false),
+    );
+    // Ecriture immediate en base : sans cela, quitter l'ecran avant
+    // l'execution du microtask laissait la base sans la nouvelle ligne, et le
+    // rechargement du brouillon depuis la base (liste des feuilles) la perdait.
+    await _persistFuelRowsToDatabase();
   }
 
-  Future<void> _autoSaveFuelLogs() async {
-    // Le microtask planifie par _persistDraft peut s'executer apres la
-    // destruction de l'ecran : ref n'est plus utilisable a ce moment-la.
-    if (!mounted) {
-      return;
-    }
-    final draft = ref.read(reportDraftProvider);
-    final feuilleLocalId = draft.currentFeuilleLocalId;
+  Future<void> _persistFuelRowsToDatabase() async {
+    final feuilleLocalId = _feuilleLocalId;
     if (feuilleLocalId == null) {
       return;
     }
@@ -297,9 +303,17 @@ class _DrillingFuelFormState extends ConsumerState<DrillingFuelForm> {
         )
         .toList(growable: false);
 
-    await ref
-        .read(appDatabaseProvider)
-        .replaceFeuilleFuelsDraft(feuilleLocalId: feuilleLocalId, rows: rows);
+    try {
+      await _database.replaceFeuilleFuelsDraft(
+        feuilleLocalId: feuilleLocalId,
+        rows: rows,
+      );
+    } catch (error, stackTrace) {
+      // L'echec d'ecriture ne doit pas bloquer la navigation : le brouillon
+      // en memoire reste la source de verite pour le prochain enregistrement.
+      debugPrint('Echec de sauvegarde des lignes fuel: $error');
+      debugPrint('$stackTrace');
+    }
   }
 
   bool _isEquipmentAlreadyAdded(int equipmentOdooId) {
@@ -1178,7 +1192,13 @@ class _DrillingFuelFormState extends ConsumerState<DrillingFuelForm> {
         children: [
           Expanded(
             child: OutlinedButton.icon(
-              onPressed: () => Navigator.of(context).pop(),
+              onPressed: () async {
+                await _persistDraft();
+                if (!mounted) {
+                  return;
+                }
+                Navigator.of(context).pop();
+              },
               icon: const Icon(Icons.arrow_back_rounded, size: 18),
               label: const Text('Precedent'),
               style: OutlinedButton.styleFrom(
@@ -1199,8 +1219,11 @@ class _DrillingFuelFormState extends ConsumerState<DrillingFuelForm> {
           const SizedBox(width: 12),
           Expanded(
             child: FilledButton.icon(
-              onPressed: () {
-                _persistDraft();
+              onPressed: () async {
+                await _persistDraft();
+                if (!mounted) {
+                  return;
+                }
                 Navigator.of(
                   context,
                 ).push(MaterialPageRoute(builder: (_) => const RecapScreen()));
@@ -1241,7 +1264,13 @@ class _DrillingFuelFormState extends ConsumerState<DrillingFuelForm> {
           padding: const EdgeInsets.only(left: 12),
           child: IconButton(
             tooltip: 'Retour',
-            onPressed: () => Navigator.of(context).maybePop(),
+            onPressed: () async {
+              await _persistDraft();
+              if (!context.mounted) {
+                return;
+              }
+              Navigator.of(context).maybePop();
+            },
             style: IconButton.styleFrom(
               backgroundColor: Colors.white,
               foregroundColor: _designNavy,

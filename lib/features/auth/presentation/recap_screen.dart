@@ -58,6 +58,7 @@ class _RecapScreenState extends ConsumerState<RecapScreen> {
 
   Project? _project;
   Equipment? _foreuse;
+  List<Equipment> _equipments = const [];
   Location? _location;
   List<Task> _tasks = const [];
   bool _loading = true;
@@ -123,6 +124,10 @@ class _RecapScreenState extends ConsumerState<RecapScreen> {
 
     await _loadSyncRolePermission();
     await _loadReferences();
+    if (!mounted) {
+      return;
+    }
+    _ensureForeuseFuelRow();
   }
 
   Future<void> _loadSyncRolePermission() async {
@@ -167,6 +172,8 @@ class _RecapScreenState extends ConsumerState<RecapScreen> {
     final equipments = await db.getAllEquipments();
     final locations = await db.getAllLocations();
     final tasks = await db.getAllTasks();
+
+    _equipments = equipments;
 
     if (!mounted) {
       return;
@@ -357,6 +364,22 @@ class _RecapScreenState extends ConsumerState<RecapScreen> {
         draft.currentSyncStatus == 'pending';
   }
 
+  /// Signatures obligatoires pour synchroniser (mais pas pour l'enregistrement local).
+  List<String> get _missingSignatures {
+    return [
+      if (!_signatureHasContent(
+        _companySignaturePoints,
+        _existingForageSignature,
+      ))
+        'Signature Superviseur Aurora',
+      if (!_signatureHasContent(
+        _clientSignaturePoints,
+        _existingClientSignature,
+      ))
+        'Signature Superviseur Client',
+    ];
+  }
+
   T? _findByOdooId<T>(List<T> items, int? odooId, int Function(T item) getId) {
     if (odooId == null) {
       return null;
@@ -443,6 +466,57 @@ class _RecapScreenState extends ConsumerState<RecapScreen> {
         : value.toStringAsFixed(2);
   }
 
+  double _shiftStartValue(ReportDraft draft) {
+    if (draft.quart == 'Night/Nuit') {
+      return draft.projectDateDN ?? 0.0;
+    }
+    return draft.projectDateDJ ?? 0.0;
+  }
+
+  double _shiftEndValue(ReportDraft draft) {
+    if (draft.quart == 'Night/Nuit') {
+      final start = _shiftStartValue(draft);
+      final rawEnd = draft.projectDateDJ ?? start;
+      return rawEnd <= start ? rawEnd + 24.0 : rawEnd;
+    }
+    return draft.projectDateDN ?? _shiftStartValue(draft);
+  }
+
+  /// Ajoute automatiquement la ligne fuel de la foreuse selectionnee.
+  /// Elle n'etait creee qu'a l'ouverture de l'ecran Equipement/Fuel : en
+  /// passant directement par le recapitulatif, la feuille etait enregistree
+  /// et synchronisee sans cet equipement.
+  void _ensureForeuseFuelRow() {
+    final draft = ref.read(reportDraftProvider);
+    final foreuseId = draft.foreuseOdooId;
+    if (foreuseId == null) {
+      return;
+    }
+    if (draft.fuelLogs.any((row) => row.equipmentOdooId == foreuseId)) {
+      return;
+    }
+
+    final foreuse = _findByOdooId<Equipment>(
+      _equipments,
+      foreuseId,
+      (item) => item.odooId,
+    );
+    if (foreuse == null) {
+      return;
+    }
+
+    final row = ReportFuelLogDraft(
+      equipmentOdooId: foreuse.odooId,
+      equipement: foreuse.name,
+      hDebut: _formatDecimalHour(_shiftStartValue(draft)),
+      hFin: _formatDecimalHour(_shiftEndValue(draft) % 24.0),
+    );
+    ref.read(reportDraftProvider.notifier).setFuelLogs([
+      row,
+      ...draft.fuelLogs,
+    ]);
+  }
+
   Future<String?> _signatureToBase64(List<Offset?> points) async {
     final segments = points.where((point) => point != null).length;
     if (segments == 0) {
@@ -523,6 +597,7 @@ class _RecapScreenState extends ConsumerState<RecapScreen> {
 
   Future<int> _saveAllLocallyInternal() async {
     _persistMeterFields();
+    _ensureForeuseFuelRow();
     final draft = ref.read(reportDraftProvider);
     final db = ref.read(appDatabaseProvider);
 
@@ -983,6 +1058,15 @@ class _RecapScreenState extends ConsumerState<RecapScreen> {
     }
     if (!_canSyncCurrentFeuille) {
       await _showErrorDialog('Impossible de synchroniser un brouillon');
+      return;
+    }
+
+    final missingSignatures = _missingSignatures;
+    if (missingSignatures.isNotEmpty) {
+      await _showErrorDialog(
+        'Synchronisation impossible. Signature(s) manquante(s) : '
+        '${missingSignatures.join(', ')}.',
+      );
       return;
     }
 

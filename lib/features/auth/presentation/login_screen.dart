@@ -422,18 +422,13 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     _buildFeatureRow(
                       Icons.offline_bolt_outlined,
                       'Fonctionne hors-ligne',
-                      'Saisie terrain sans connexion, synchronisation des que le reseau revient.',
+                      'Saisie terrain sans connexion, synchronisation des que le reseau est disponible.',
                     ),
-                    const SizedBox(height: 16),
-                    _buildFeatureRow(
-                      Icons.tablet_android_outlined,
-                      'Pense pour la tablette',
-                      'Des zones de saisie larges, adaptees au travail en zone de forage.',
-                    ),
+                    
                     const SizedBox(height: 16),
                     _buildFeatureRow(
                       Icons.sync_alt_rounded,
-                      'Synchronisation Odoo',
+                      'Synchronisation',
                       'Envoi des feuilles completes vers le serveur en une seule action.',
                     ),
                   ],
