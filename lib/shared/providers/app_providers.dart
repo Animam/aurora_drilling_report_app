@@ -1,6 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/local/db/app_database.dart';
+import '../services/admin_code_service.dart';
+import '../services/kiosk_service.dart';
 import '../services/project_drilling_task_store.dart';
 import '../services/project_hole_progress_store.dart';
 import '../services/project_drilling_type_store.dart';
@@ -13,6 +15,14 @@ final appDatabaseProvider = Provider<AppDatabase>((ref) {
   final db = AppDatabase();
   ref.onDispose(db.close);
   return db;
+});
+
+final kioskServiceProvider = Provider<KioskService>((ref) {
+  return KioskService();
+});
+
+final adminCodeServiceProvider = Provider<AdminCodeService>((ref) {
+  return AdminCodeService();
 });
 
 final tabletCompanyLockProvider = Provider<TabletCompanyLockService>((ref) {

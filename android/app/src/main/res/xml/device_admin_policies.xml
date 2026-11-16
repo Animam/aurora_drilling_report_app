@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Politiques minimales exigees par Android pour un DeviceAdminReceiver.
+    Aucune politique restrictive n'est activee : le receiver existe seulement
+    pour permettre le provisionnement device owner (mode kiosque complet).
+-->
+<device-admin xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-policies>
+        <limit-password />
+        <watch-login />
+        <reset-password />
+        <force-lock />
+        <wipe-data />
+    </uses-policies>
+</device-admin>

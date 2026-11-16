@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:aurora_drilling_report/data/local/db/app_database.dart';
 import 'package:aurora_drilling_report/shared/providers/app_providers.dart';
 import 'package:aurora_drilling_report/shared/providers/report_draft_provider.dart';
+import 'package:aurora_drilling_report/shared/widgets/confirm_delete_dialog.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -527,9 +528,9 @@ class _DrillingFuelFormState extends ConsumerState<DrillingFuelForm> {
       context: context,
       builder: (context) {
         final controller = TextEditingController();
-        var filtered = _availableEquipments
-            .where((equipment) => !_isEquipmentAlreadyAdded(equipment.odooId))
-            .toList(growable: false);
+        // Tous les equipements sont proposes, y compris ceux deja ajoutes :
+        // un meme equipement peut etre ravitaile plusieurs fois dans le shift.
+        var filtered = _availableEquipments;
 
         return StatefulBuilder(
           builder: (context, setDialogState) {
@@ -538,9 +539,6 @@ class _DrillingFuelFormState extends ConsumerState<DrillingFuelForm> {
               setDialogState(() {
                 filtered = _availableEquipments
                     .where((equipment) {
-                      if (_isEquipmentAlreadyAdded(equipment.odooId)) {
-                        return false;
-                      }
                       if (normalized.isEmpty) {
                         return true;
                       }
@@ -673,9 +671,41 @@ class _DrillingFuelFormState extends ConsumerState<DrillingFuelForm> {
                                           : '--',
                                       style: const TextStyle(color: _muted),
                                     ),
-                                    trailing: const Icon(
-                                      Icons.add_circle_outline_rounded,
-                                      color: _accentOrange,
+                                    trailing: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        if (_isEquipmentAlreadyAdded(
+                                          equipment.odooId,
+                                        ))
+                                          Container(
+                                            margin: const EdgeInsets.only(
+                                              right: 8,
+                                            ),
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 8,
+                                              vertical: 3,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: _accentOrange.withValues(
+                                                alpha: 0.14,
+                                              ),
+                                              borderRadius:
+                                                  BorderRadius.circular(999),
+                                            ),
+                                            child: const Text(
+                                              'Deja ajoute',
+                                              style: TextStyle(
+                                                fontSize: 10.5,
+                                                fontWeight: FontWeight.w800,
+                                                color: _accentOrange,
+                                              ),
+                                            ),
+                                          ),
+                                        const Icon(
+                                          Icons.add_circle_outline_rounded,
+                                          color: _accentOrange,
+                                        ),
+                                      ],
                                     ),
                                     onTap: () =>
                                         Navigator.pop(context, equipment),
@@ -724,10 +754,33 @@ class _DrillingFuelFormState extends ConsumerState<DrillingFuelForm> {
     _persistDraft();
   }
 
-  void _removeItem(int index) {
+  Future<void> _removeItem(int index) async {
+    if (index < 0 || index >= _items.length) {
+      return;
+    }
+    final item = _items[index];
+    final name = item.equipementId.text.trim();
+
+    final confirmed = await showDeleteConfirmation(
+      context,
+      title: 'Supprimer la ligne fuel',
+      message: name.isEmpty
+          ? 'Voulez-vous vraiment supprimer cette ligne de ravitaillement ? '
+                'Cette action est irreversible.'
+          : 'Voulez-vous vraiment supprimer la ligne de « $name » ? '
+                'Cette action est irreversible.',
+    );
+    if (!confirmed || !mounted) {
+      return;
+    }
+
+    final currentIndex = _items.indexOf(item);
+    if (currentIndex < 0) {
+      return;
+    }
+
     setState(() {
-      final removed = _items.removeAt(index);
-      removed.dispose();
+      _items.removeAt(currentIndex).dispose();
     });
     _persistDraft();
   }

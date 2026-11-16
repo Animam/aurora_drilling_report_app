@@ -7,6 +7,7 @@ import 'package:aurora_drilling_report/features/auth/presentation/materiel_form_
 import 'package:aurora_drilling_report/features/auth/presentation/recap_screen.dart';
 import 'package:aurora_drilling_report/shared/providers/app_providers.dart';
 import 'package:aurora_drilling_report/shared/providers/report_draft_provider.dart';
+import 'package:aurora_drilling_report/shared/widgets/confirm_delete_dialog.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -2629,12 +2630,39 @@ class _ProductionScreenState extends ConsumerState<ProductionScreen> {
     );
   }
 
-  void _removeLog(int index) {
+  Future<void> _removeLog(int index) async {
+    if (index < 0 || index >= _timeLogs.length) {
+      return;
+    }
+    final log = _timeLogs[index];
+    final task = _findTaskByLog(log);
+    final label = (task?.libelle ?? '').trim();
+    final period =
+        '${log.heureDebut.text.trim()} - ${log.heureFin.text.trim()}';
+
+    final confirmed = await showDeleteConfirmation(
+      context,
+      title: 'Supprimer l\'activite',
+      message: label.isEmpty
+          ? 'Voulez-vous vraiment supprimer cette ligne ($period) ? '
+                'Cette action est irreversible.'
+          : 'Voulez-vous vraiment supprimer « $label » ($period) ? '
+                'Cette action est irreversible.',
+    );
+    if (!confirmed || !mounted) {
+      return;
+    }
+
+    // La liste a pu changer pendant l'affichage de la confirmation.
+    final currentIndex = _timeLogs.indexOf(log);
+    if (currentIndex < 0) {
+      return;
+    }
+
     setState(() {
-      final removed = _timeLogs.removeAt(index);
-      removed.dispose();
+      _timeLogs.removeAt(currentIndex).dispose();
       if (_timeLogs.isNotEmpty) {
-        _rechainFrom(index == 0 ? 0 : index - 1);
+        _rechainFrom(currentIndex == 0 ? 0 : currentIndex - 1);
       }
     });
     _persistDraft();

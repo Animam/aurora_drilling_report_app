@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:aurora_drilling_report/data/local/db/app_database.dart';
 import 'package:aurora_drilling_report/shared/providers/app_providers.dart';
 import 'package:aurora_drilling_report/shared/providers/report_draft_provider.dart';
+import 'package:aurora_drilling_report/shared/widgets/confirm_delete_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -501,10 +502,33 @@ class _DrillingConsumableFormState
     _persistDraft();
   }
 
-  void _removeItem(int index) {
+  Future<void> _removeItem(int index) async {
+    if (index < 0 || index >= _items.length) {
+      return;
+    }
+    final item = _items[index];
+    final label = item.descriptionController.text.trim();
+
+    final confirmed = await showDeleteConfirmation(
+      context,
+      title: 'Supprimer le materiel',
+      message: label.isEmpty
+          ? 'Voulez-vous vraiment supprimer cette ligne de materiel ? '
+                'Cette action est irreversible.'
+          : 'Voulez-vous vraiment supprimer « $label » ? '
+                'Cette action est irreversible.',
+    );
+    if (!confirmed || !mounted) {
+      return;
+    }
+
+    final currentIndex = _items.indexOf(item);
+    if (currentIndex < 0) {
+      return;
+    }
+
     setState(() {
-      final removed = _items.removeAt(index);
-      removed.dispose();
+      _items.removeAt(currentIndex).dispose();
     });
     _persistDraft();
   }

@@ -1,0 +1,303 @@
+# TENGA KIBARE — Documentation déploiement & mode kiosque
+
+> Guide complet pour l'application **Aurora Drilling Report** (TENGA KIBARE).
+> À lire avant le premier déploiement d'une tablette sur le terrain.
+
+---
+
+## Sommaire
+
+1. [Ce que fait le mode kiosque](#1-ce-que-fait-le-mode-kiosque)
+2. [Compiler l'application (APK)](#2-compiler-lapplication-apk)
+3. [Déployer sur une nouvelle tablette](#3-déployer-sur-une-nouvelle-tablette)
+4. [L'accès admin (sortir du kiosque)](#4-laccès-admin-sortir-du-kiosque)
+5. [Mettre à jour l'application sur le terrain](#5-mettre-à-jour-lapplication-sur-le-terrain)
+6. [La signature (keystore) — TRÈS IMPORTANT](#6-la-signature-keystore--très-important)
+7. [Désinstallation / réinstallation](#7-désinstallation--réinstallation)
+8. [Problèmes fréquents](#8-problèmes-fréquents)
+9. [Récapitulatif des informations sensibles](#9-récapitulatif-des-informations-sensibles)
+
+---
+
+## 1. Ce que fait le mode kiosque
+
+Le mode kiosque **fige la tablette sur l'application** : les employés ne
+peuvent rien ouvrir d'autre.
+
+Deux niveaux, gérés automatiquement :
+
+### Niveau 1 — Épinglage simple (par défaut, aucune configuration)
+
+- Installé dès l'installation de l'APK, rien à faire.
+- L'application se verrouille au premier plan ; barres système masquées ;
+  écran reste allumé.
+- **Limite :** un utilisateur malin peut sortir en maintenant
+  « Récents + Retour » en même temps. L'application se re-verrouille dès
+  qu'on y revient, mais la sortie reste possible.
+
+### Niveau 2 — Kiosque complet (recommandé, nécessite un branchement USB une seule fois)
+
+- Nécessite de déclarer une seule fois l'application **propriétaire de la
+  tablette** (device owner) via USB — voir [section 3](#3-déployer-sur-une-nouvelle-tablette).
+- Ensuite :
+  - au **démarrage / redémarrage de la tablette**, c'est l'application qui
+    s'ouvre automatiquement (elle devient l'écran d'accueil) ;
+  - boutons **Accueil**, **Récents**, **notifications** : tous bloqués ;
+  - **impossible d'ouvrir une autre application** ;
+  - **impossible de désinstaller l'application** (bouton grisé dans les
+    Paramètres) ;
+  - la seule sortie est l'**option admin avec code PIN** (voir section 4).
+
+Si l'application est désinstallée puis réinstallée sans re-provisionnement,
+elle retombe toute seule en niveau 1 (épinglage simple) — tout continue de
+fonctionner, seule la sortie « force » est plus faible.
+
+---
+
+## 2. Compiler l'application (APK)
+
+Sur le PC de développement (Flutter installé) :
+
+```bash
+flutter pub get
+flutter build apk --release
+```
+
+L'APK est produit dans :
+
+```
+build\app\outputs\flutter-apk\app-release.apk
+```
+
+C'est **ce fichier** qu'on envoie sur le terrain (WhatsApp, e-mail, clé USB…).
+
+⚠️ **Avant chaque envoi, incrémenter la version** dans `pubspec.yaml`
+(ex. `1.0.0+1` → `1.0.0+2`) : Android refuse d'installer un APK de version
+inférieure ou égale à celui déjà installé.
+
+---
+
+## 3. Déployer sur une nouvelle tablette
+
+### Étape A — Préparer la tablette
+
+> Idéalement **tablette neuve ou réinitialisée**. Le mode kiosque complet
+> exige qu'aucun compte (Google, etc.) ne soit configuré dessus.
+
+1. Allumer la tablette, passer l'écran de configuration sans ajouter de compte.
+2. **Paramètres → À propos de la tablette** → taper 7 fois sur « Numéro de
+   build » → les Options développeur apparaissent.
+3. **Paramètres → Options développeur** → activer **Débogage USB**.
+4. Brancher la tablette en USB au PC → accepter la boîte
+   « Autoriser le débogage USB » sur la tablette.
+
+Vérifier que le PC voit la tablette :
+
+```bash
+adb devices
+```
+
+(doit afficher le numéro de série de la tablette, état `device`)
+
+### Étape B — Installer l'APK
+
+```bash
+adb install -r app-release.apk
+```
+
+Ou simplement : copier l'APK sur la tablette et l'ouvrir depuis un gestionnaire
+de fichiers → Installer.
+
+### Étape C — Provisionner le kiosque complet (une seule fois)
+
+```bash
+adb shell dpm set-device-owner com.tenga.kibare/.KioskAdminReceiver
+```
+
+Réponse attendue :
+
+```
+Success: Device owner set to package com.tenga.kibare
+```
+
+> ⚠️ Cette commande échoue si des comptes sont configurés sur la tablette.
+> Il faut alors les retirer (Paramètres → Comptes) ou réinitialiser la
+> tablette.
+
+### Étape D — Terminer
+
+1. Débrancher le câble USB.
+2. Désactiver les Options développeur (recommandé).
+3. Redémarrer la tablette pour vérifier : **l'application s'ouvre toute seule**.
+
+L'employé se connecte avec ses identifiants et travaille. Rien d'autre à faire.
+
+---
+
+## 4. L'accès admin (sortir du kiosque)
+
+### Comment ouvrir l'option admin
+
+**Appui long (environ 1 seconde) sur le logo Aurora** :
+
+- sur l'**écran de connexion** (logo en haut), ou
+- dans le **menu principal** après connexion (petit logo dans la barre du haut).
+
+La boîte « Mode Admin » s'ouvre et demande le code.
+
+### Le code admin
+
+| | |
+|---|---|
+| **Code par défaut** | `123456` |
+| **Modifiable ?** | Oui — depuis la boîte admin une fois déverrouillée |
+| **Stockage** | Haché (SHA-256) dans un fichier local `admin_code.json` |
+
+Après une désinstallation/réinstallation, le code personnalisé disparaît :
+le code redevient **le code par défaut**.
+
+### Les 3 options une fois le code validé
+
+1. **Suspendre le verrouillage (maintenance)** — déverrouille la tablette
+   temporairement sans fermer l'application. Dès qu'on revient dans
+   l'application, elle se re-verrouille toute seule. Pratique pour brancher
+   la tablette en USB, régler le Wi-Fi, etc.
+2. **Quitter l'application** — ferme l'application et rend le launcher
+   normal de la tablette. La tablette reste « normale » jusqu'à la prochaine
+   ouverture de l'application (ou de son redémarrage).
+3. **Changer le code admin** — définit un nouveau code PIN (minimum
+   4 caractères).
+
+Après **5 codes erronés**, la boîte se ferme (il faut rouvrir par un nouvel
+appui long sur le logo).
+
+---
+
+## 5. Mettre à jour l'application sur le terrain
+
+### La règle d'or
+
+> **NE JAMAIS DÉSINSTALLER l'application pour la mettre à jour.**
+> On installe le nouvel APK **par-dessus** l'ancien.
+
+La personne sur le terrain (aucune compétence technique requise) :
+
+1. Reçoit le nouvel APK (WhatsApp, e-mail, clé USB…).
+2. L'ouvre → Android affiche « *Une mise à jour de cette application sera
+   installée* » → elle appuie sur **Installer**.
+3. Rouvre l'application. C'est tout.
+
+**Ce qui est conservé :**
+- ✅ le mode kiosque complet (device owner) — **pas besoin de rebrancher en USB** ;
+- ✅ toutes les données locales (feuilles non synchronisées) ;
+- ✅ la liaison entreprise, le code admin personnalisé, la session.
+
+**Conditions** (normalement déjà remplies, voir section 6) :
+- même clé de signature que l'APK déjà installé ;
+- même identifiant d'application (`com.tenga.kibare`) ;
+- numéro de version (`+N`) **strictement supérieur** à l'installé.
+
+---
+
+## 6. La signature (keystore) — TRÈS IMPORTANT
+
+Toutes les mises à jour doivent être signées avec la **même clé** que
+l'original. Sinon Android refuse l'installation par-dessus.
+
+Le projet contient un keystore de production :
+
+| | |
+|---|---|
+| **Fichier** | `tenga-release.keystore` (racine du projet) |
+| **Alias** | `tenga-upload` |
+| **Mot de passe store & key** | `TengaKibare2026!` |
+| **Validité** | 30 ans (jusqu'en 2056) |
+| **Empreinte (à conserver)** | à obtenir via la commande ci-dessous |
+
+La configuration est dans `android/app/build.gradle.kts`. Les valeurs peuvent
+être surchargées par variables d'environnement : `TENGA_KEYSTORE_PATH`,
+`TENGA_KEY_ALIAS`, `TENGA_KEYSTORE_PASSWORD`, `TENGA_KEY_PASSWORD`.
+
+### Sauvegarder l'empreinte (une fois)
+
+```bash
+keytool -list -v -keystore tenga-release.keystore -alias tenga-upload
+```
+
+Noter les lignes `SHA1` et `SHA256`.
+
+### ⚠️ SI LE KEYSTORE EST PERDU
+
+- **impossible** d'installer une mise à jour par-dessus l'existante ;
+- il faudra désinstaller l'application sur chaque tablette (donc perte des
+  données non synchronisées + re-provisionnement USB du kiosque complet).
+
+**→ Faire immédiatement 2 copies de sauvegarde du fichier
+`tenga-release.keystore` et de ses mots de passe** (clé USB sécurisée +
+coffre/emplacement cloud privé). Le fichier est exclu de Git
+(`*.keystore` dans `.gitignore`).
+
+---
+
+## 7. Désinstallation / réinstallation
+
+À connaître, même si en mode kiosque complet la désinstallation est bloquée :
+
+| Élément | Après réinstallation |
+|---|---|
+| Application en épinglage simple | ✅ fonctionne immédiatement |
+| Relance auto au démarrage de la tablette | ✅ fonctionne (receiver BOOT) |
+| Code admin personnalisé | ❌ perdu → code par défaut `123456` |
+| Liaison entreprise / session / **données locales (feuilles non synchronisées)** | ❌ **perdus** — synchroniser avant ! |
+| Kiosque complet (device owner) | ❌ perdu → refaire la commande de la section 3-Étape C |
+
+> La désinstallation nécessite d'abord de sortir du kiosque via le code admin
+> (option « Quitter l'application »), ou un reset d'usine de la tablette.
+
+---
+
+## 8. Problèmes fréquents
+
+| Problème | Cause / Solution |
+|---|---|
+| `adb devices` ne montre rien | Activer le Débogage USB ; accepter la boîte sur la tablette ; changer de câble/port USB |
+| `dpm set-device-owner` échoue (« accounts already exist » ou « not allowed ») | Des comptes sont configurés sur la tablette → les retirer (Paramètres → Comptes) ou réinitialiser la tablette |
+| L'APK refuse de s'installer par-dessus (« App not installed ») | Version non incrémentée (`+N`) ou signature différente (keystore perdu/changé) |
+| Un bandeau « Mode kiosque » / dialogue d'épinglage s'affiche au lancement | Normal en mode épinglage simple (tablette non provisionnée) — faire l'étape C de la section 3 pour le kiosque complet silencieux |
+| L'application ne se re-verrouille pas après une sortie admin | Elle se re-verrouille au **retour au premier plan** de l'application — rouvrir l'application |
+| Écran s'éteint | Non prévu : l'application maintient l'écran allumé (FLAG_KEEP_SCREEN_ON). Vérifier que la batterie n'est pas vide |
+
+---
+
+## 9. Récapitulatif des informations sensibles
+
+À conserver précieusement (coffre, papier, cloud privé) :
+
+```
+Identifiant application : com.tenga.kibare
+Code admin par défaut   : 123456
+Keystore                : tenga-release.keystore (racine du projet)
+Alias                   : tenga-upload
+Mot de passe            : TengaKibare2026!
+Commande provisionnement:
+  adb shell dpm set-device-owner com.tenga.kibare/.KioskAdminReceiver
+```
+
+---
+
+## Annexe technique — ce qui a été mis en place dans le code
+
+| Fichier | Rôle |
+|---|---|
+| `android/app/src/main/kotlin/com/tenga/kibare/MainActivity.kt` | Canal `kiosk_channel` : verrouillage/déverrouillage (`startLockTask`/`stopLockTask`), statut device owner, sortie complète, mode immersif, écran toujours allumé, config device owner (lock task packages + launcher par défaut) |
+| `android/app/src/main/kotlin/com/tenga/kibare/KioskAdminReceiver.kt` | Receiver d'administration requis pour le device owner |
+| `android/app/src/main/kotlin/com/tenga/kibare/BootUpReceiver.kt` | Relance l'application au démarrage de la tablette |
+| `android/app/src/main/res/xml/device_admin_policies.xml` | Politiques minimales du receiver d'administration |
+| `android/app/src/main/AndroidManifest.xml` | Permissions `RECEIVE_BOOT_COMPLETED` + `WAKE_LOCK`, déclaration des receivers |
+| `lib/shared/services/kiosk_service.dart` | Pont Dart ↔ natif (MethodChannel) |
+| `lib/shared/services/admin_code_service.dart` | Code admin : validation, changement, stockage haché (`admin_code.json`) |
+| `lib/app/kiosk_controller.dart` | Verrouille au lancement + re-verrouille à chaque retour au premier plan (WidgetsBindingObserver) |
+| `lib/features/auth/presentation/admin_exit_dialog.dart` | Boîte admin : code PIN, suspendre, quitter, changer le code |
+| `lib/features/auth/presentation/login_screen.dart` | Long appui sur logo → boîte admin |
+| `lib/features/auth/presentation/post_login_menu_screen.dart` | Long appui sur logo → boîte admin |
+| `android/app/build.gradle.kts` | `applicationId` = `com.tenga.kibare` + signature release |

@@ -6,7 +6,7 @@ plugins {
 }
 
 android {
-    namespace = "com.example.aurora_drilling_report"
+    namespace = "com.tenga.kibare"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
@@ -20,8 +20,11 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = "com.example.aurora_drilling_report"
+        // Identifiant unique et definitive de l'application.
+        // NE PLUS CHANGER apres le premier deploiement sur les tablettes :
+        // changer l'id = application differente = desinstallation/reinstallation
+        // obligatoire (perte des donnees locales + re-provisionnement kiosque).
+        applicationId = "com.tenga.kibare"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
@@ -30,11 +33,24 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        create("release") {
+            // Keystore de production. NE JAMAIS PERDRE ce fichier ni ses
+            // mots de passe : sans lui, aucune mise a jour de l'application
+            // ne pourra etre installee par-dessus l'existante sur les
+            // tablettes (voir README_DOC.md, section Signature).
+            keyAlias = System.getenv("TENGA_KEY_ALIAS") ?: "tenga-upload"
+            // Chemin par defaut : keystore a la racine du projet Flutter.
+            // (Relatif au dossier android/app.)
+            storeFile = file(System.getenv("TENGA_KEYSTORE_PATH") ?: "../../tenga-release.keystore")
+            storePassword = System.getenv("TENGA_KEYSTORE_PASSWORD") ?: "TengaKibare2026!"
+            keyPassword = System.getenv("TENGA_KEY_PASSWORD") ?: "TengaKibare2026!"
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("release")
         }
     }
 }

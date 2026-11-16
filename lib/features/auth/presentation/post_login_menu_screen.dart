@@ -7,6 +7,8 @@ import 'package:aurora_drilling_report/shared/providers/report_draft_provider.da
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'admin_exit_dialog.dart';
+
 class PostLoginMenuScreen extends ConsumerStatefulWidget {
   const PostLoginMenuScreen({
     super.key,
@@ -330,18 +332,22 @@ class _PostLoginMenuScreenState extends ConsumerState<PostLoginMenuScreen> {
         titleSpacing: 20,
         title: Row(
           children: [
-            Container(
-              width: 34,
-              height: 34,
-              padding: const EdgeInsets.all(6),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: const Color(0xFFE3E8F0)),
-              ),
-              child: Image.asset(
-                'assets/images/aurora_logo.png',
-                fit: BoxFit.contain,
+            // Long appui discret sur le logo = option admin (mode kiosque).
+            GestureDetector(
+              onLongPress: () => AdminExitDialog.show(context),
+              child: Container(
+                width: 34,
+                height: 34,
+                padding: const EdgeInsets.all(6),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: const Color(0xFFE3E8F0)),
+                ),
+                child: Image.asset(
+                  'assets/images/aurora_logo.png',
+                  fit: BoxFit.contain,
+                ),
               ),
             ),
             const SizedBox(width: 10),

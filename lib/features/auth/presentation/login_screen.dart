@@ -7,6 +7,7 @@ import '../../../shared/providers/app_providers.dart';
 import '../../../shared/providers/report_draft_provider.dart';
 import '../../../shared/services/offline_auth_service.dart';
 import '../../bootstrap/presentation/bootstrap_screen.dart';
+import 'admin_exit_dialog.dart';
 import 'post_login_menu_screen.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
@@ -374,20 +375,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Container(
-                      width: 92,
-                      height: 92,
-                      padding: const EdgeInsets.all(16),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(24),
-                        border: Border.all(color: _border),
-                      ),
-                      child: Image.asset(
-                        'assets/images/aurora_logo.png',
-                        fit: BoxFit.contain,
-                      ),
-                    ),
+                    _buildLogo(size: 92, padding: 16, borderRadius: 24),
                     const SizedBox(height: 30),
                     const Text(
                       'Rapport De Forage',
@@ -518,20 +506,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         children: [
           Row(
             children: [
-              Container(
-                width: 58,
-                height: 58,
-                padding: const EdgeInsets.all(11),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(18),
-                  border: Border.all(color: _border),
-                ),
-                child: Image.asset(
-                  'assets/images/aurora_logo.png',
-                  fit: BoxFit.contain,
-                ),
-              ),
+              _buildLogo(size: 58, padding: 11, borderRadius: 18),
             ],
           ),
           const SizedBox(height: 22),
@@ -748,6 +723,32 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  /// Logo Aurora avec acces admin discret : un long appui sur le logo ouvre
+  /// la demande de code admin (mode kiosque). Invisible pour les employes.
+  Widget _buildLogo({
+    required double size,
+    required double padding,
+    required double borderRadius,
+  }) {
+    return GestureDetector(
+      onLongPress: () => AdminExitDialog.show(context),
+      child: Container(
+        width: size,
+        height: size,
+        padding: EdgeInsets.all(padding),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(borderRadius),
+          border: Border.all(color: _border),
+        ),
+        child: Image.asset(
+          'assets/images/aurora_logo.png',
+          fit: BoxFit.contain,
+        ),
       ),
     );
   }

@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:aurora_drilling_report/data/local/db/app_database.dart';
 import 'package:aurora_drilling_report/shared/providers/app_providers.dart';
 import 'package:aurora_drilling_report/shared/providers/report_draft_provider.dart';
+import 'package:aurora_drilling_report/shared/widgets/confirm_delete_dialog.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -174,6 +175,37 @@ class _DrillingStaffFormState extends ConsumerState<DrillingStaffForm> {
           _staffLogs.map((log) => log.toReportDraft()).toList(growable: false),
         );
     Future.microtask(_autoSaveStaffLogs);
+  }
+
+  Future<void> _removeStaffLog(int index) async {
+    if (index < 0 || index >= _staffLogs.length) {
+      return;
+    }
+    final log = _staffLogs[index];
+    final name = log.employeNom.text.trim();
+
+    final confirmed = await showDeleteConfirmation(
+      context,
+      title: 'Supprimer le personnel',
+      message: name.isEmpty
+          ? 'Voulez-vous vraiment supprimer cette ligne de personnel ? '
+                'Cette action est irreversible.'
+          : 'Voulez-vous vraiment supprimer « $name » de la liste du '
+                'personnel ? Cette action est irreversible.',
+    );
+    if (!confirmed || !mounted) {
+      return;
+    }
+
+    final currentIndex = _staffLogs.indexOf(log);
+    if (currentIndex < 0) {
+      return;
+    }
+
+    setState(() {
+      _staffLogs.removeAt(currentIndex).dispose();
+    });
+    _persistDraft();
   }
 
   Future<void> _autoSaveStaffLogs() async {
@@ -786,13 +818,7 @@ class _DrillingStaffFormState extends ConsumerState<DrillingStaffForm> {
                 ),
                 const SizedBox(width: 8),
                 IconButton(
-                  onPressed: () {
-                    setState(() {
-                      final removed = _staffLogs.removeAt(index);
-                      removed.dispose();
-                    });
-                    _persistDraft();
-                  },
+                  onPressed: () => _removeStaffLog(index),
                   icon: const Icon(
                     Icons.delete_outline_rounded,
                     color: Colors.redAccent,
