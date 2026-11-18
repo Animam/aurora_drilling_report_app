@@ -15,7 +15,8 @@
 6. [La signature (keystore) — TRÈS IMPORTANT](#6-la-signature-keystore--très-important)
 7. [Désinstallation / réinstallation](#7-désinstallation--réinstallation)
 8. [Problèmes fréquents](#8-problèmes-fréquents)
-9. [Récapitulatif des informations sensibles](#9-récapitulatif-des-informations-sensibles)
+9. [Utilisation terrain — Ligne de temps](#9-utilisation-terrain--ligne-de-temps)
+10. [Récapitulatif des informations sensibles](#10-récapitulatif-des-informations-sensibles)
 
 ---
 
@@ -266,10 +267,68 @@ coffre/emplacement cloud privé). Le fichier est exclu de Git
 | Un bandeau « Mode kiosque » / dialogue d'épinglage s'affiche au lancement | Normal en mode épinglage simple (tablette non provisionnée) — faire l'étape C de la section 3 pour le kiosque complet silencieux |
 | L'application ne se re-verrouille pas après une sortie admin | Elle se re-verrouille au **retour au premier plan** de l'application — rouvrir l'application |
 | Écran s'éteint | Non prévu : l'application maintient l'écran allumé (FLAG_KEEP_SCREEN_ON). Vérifier que la batterie n'est pas vide |
+| « Aucune activité disponible » à l'ajout | Les tâches du projet ne sont pas (ou plus) dans la base locale → relancer la synchronisation / le bootstrap, puis réessayer |
+| Une activité affiche « Activité introuvable » | La tâche Odoo liée n'est plus dans la base locale → ouvrir **Changer l'activité** pour la rattacher à une tâche valide |
 
 ---
 
-## 9. Récapitulatif des informations sensibles
+## 9. Utilisation terrain — Ligne de temps
+
+### Ajouter une activité en fin de shift
+
+Toucher une tuile de catégorie (`Net Operating Hours`, `DOWN / ARRET`,
+`DELAY / RETARD`, `STANDAY / ATTENTE`), puis choisir l'activité.
+
+Un bouton **« Ajouter une activité »** est également affiché sous la dernière
+activité : plus besoin de remonter jusqu'aux tuiles quand la ligne de temps est
+longue.
+
+### Hole No. — suggestion
+
+Un seul trou est proposé à la fois dans le champ **Hole No.** : le trou le plus
+récent de la feuille en cours, sinon le dernier trou enregistré du projet.
+
+### Insérer une activité oubliée entre deux activités
+
+Dans **Ligne de temps**, un bouton **« Insérer une activité ici »** est affiché
+au-dessus de chaque activité (et avant la première).
+
+1. Toucher le bouton à l'endroit voulu.
+2. Choisir la catégorie, puis l'activité.
+3. L'éditeur s'ouvre avec :
+   - **début** = fin de l'activité précédente (non modifiable) ;
+   - **fin** = début de l'activité suivante (ou +15 min par défaut).
+4. Choisir l'heure de fin réelle, puis valider.
+
+Après validation, les activités suivantes sont **rechaînées** : leur heure de
+début devient la fin de l'activité insérée, leur heure de fin reste inchangée.
+Un message rappelle de vérifier les horaires suivants. Si une activité suivante
+doit durer plus longtemps, ouvrir son bouton **Modifier** et corriger son heure
+de fin : le chaînage se recalcule automatiquement.
+
+### Modifier complètement une activité (y compris l'activité / le libellé)
+
+Chaque carte de la ligne de temps propose deux actions :
+
+- **Modifier** : horaires et champs (hole, mètres, commentaire…) ;
+- **Changer l'activité** : choisit une autre catégorie et une autre tâche. La
+  ligne garde sa position et ses horaires ; le code et le libellé sont
+  remplacés. Les champs opérationnels (hole, De/A, mètres, distance) sont
+  conservés si la catégorie ne change pas, sinon ils sont vidés.
+
+> Le libellé n'est pas un texte libre : il provient de la tâche Odoo.
+> « Changer le libellé » = choisir une autre tâche. La synchronisation envoie
+> le code (`item`) et l'identifiant de tâche (`tacheOdooId`), pas un texte libre.
+
+### Si une tâche n'existe plus sur la tablette
+
+L'édition s'ouvre quand même (tâche reconstruite depuis le code enregistré) au
+lieu d'afficher « Tâche introuvable ». Utiliser **Changer l'activité** pour
+rattacher la ligne à une tâche valide, ou relancer une synchronisation.
+
+---
+
+## 10. Récapitulatif des informations sensibles
 
 À conserver précieusement (coffre, papier, cloud privé) :
 

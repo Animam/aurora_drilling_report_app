@@ -296,6 +296,7 @@ class _ProductionScreenState extends ConsumerState<ProductionScreen> {
     );
     final recentHoleNos = await db.getRecentHoleNosByProject(
       projectOdooId: widget.projectOdooId,
+      limit: 1,
     );
 
     final sameContext =
@@ -578,6 +579,7 @@ class _ProductionScreenState extends ConsumerState<ProductionScreen> {
       recentHoles: _recentHoleNos,
       knownHoles: _projectHoleProgressMap.keys,
       query: query,
+      limit: 1,
     );
   }
 
@@ -1117,6 +1119,36 @@ class _ProductionScreenState extends ConsumerState<ProductionScreen> {
     return _shiftStartText();
   }
 
+  int _clampLogIndex(int index) {
+    if (index < 0) {
+      return 0;
+    }
+    if (index > _timeLogs.length) {
+      return _timeLogs.length;
+    }
+    return index;
+  }
+
+  String _insertStartText(int index) {
+    final safeIndex = _clampLogIndex(index);
+    if (safeIndex == 0) {
+      return _shiftStartText();
+    }
+    final previousEnd = _timeLogs[safeIndex - 1].heureFin.text.trim();
+    return previousEnd.isEmpty ? _shiftStartText() : previousEnd;
+  }
+
+  String _insertEndText(int index, String startText) {
+    final safeIndex = _clampLogIndex(index);
+    if (safeIndex < _timeLogs.length) {
+      final nextStart = _timeLogs[safeIndex].heureDebut.text.trim();
+      if (nextStart.isNotEmpty && _isEndAllowed(startText, nextStart)) {
+        return nextStart;
+      }
+    }
+    return _defaultEndText(startText);
+  }
+
   String _defaultEndText(String startText, {int minutesToAdd = 15}) {
     final start = _parseHour(startText);
     if (start == null) {
@@ -1392,13 +1424,21 @@ class _ProductionScreenState extends ConsumerState<ProductionScreen> {
     );
   }
 
-  Future<void> _openTaskSelector(String category, {String? nohType}) async {
+  Future<void> _openTaskSelector(
+    String category, {
+    String? nohType,
+    int? insertIndex,
+    int? replaceIndex,
+  }) async {
     final tasks = _tasksForCategory(category, nohType: nohType);
     if (tasks.isEmpty) {
       final label = nohType == null
           ? _categoryLabel(category)
           : '${_categoryLabel(category)} - $nohType';
-      _showMessage('Aucune activite disponible pour $label.');
+      _showMessage(
+        'Aucune activite disponible pour $label.\n'
+        'Verifie que les donnees ont bien ete synchronisees.',
+      );
       return;
     }
 
@@ -1412,10 +1452,21 @@ class _ProductionScreenState extends ConsumerState<ProductionScreen> {
       return;
     }
 
+    if (replaceIndex != null) {
+      await _replaceActivityTask(
+        replaceIndex,
+        category: category,
+        task: selectedTask,
+        nohType: nohType,
+      );
+      return;
+    }
+
     await _openEventEditor(
       category: category,
       task: selectedTask,
       nohType: nohType,
+      insertIndex: insertIndex,
     );
   }
 
@@ -1559,7 +1610,10 @@ class _ProductionScreenState extends ConsumerState<ProductionScreen> {
     );
   }
 
-  Future<void> _openNohTypeSelector() async {
+  Future<void> _openNohTypeSelector({
+    int? insertIndex,
+    int? replaceIndex,
+  }) async {
     final selectedType = await showDialog<String>(
       context: context,
       builder: (context) {
@@ -1609,7 +1663,12 @@ class _ProductionScreenState extends ConsumerState<ProductionScreen> {
       return;
     }
 
-    await _openTaskSelector('NOH', nohType: selectedType);
+    await _openTaskSelector(
+      'NOH',
+      nohType: selectedType,
+      insertIndex: insertIndex,
+      replaceIndex: replaceIndex,
+    );
   }
 
   Widget _buildNohTypeButton({
@@ -1646,9 +1705,16 @@ class _ProductionScreenState extends ConsumerState<ProductionScreen> {
     String? nohType,
     _ProductionTimeLogDraft? existingLog,
     int? existingIndex,
+    int? insertIndex,
   }) async {
     final isEditing = existingLog != null;
     final originalLog = existingLog;
+    final insertStart = insertIndex == null
+        ? null
+        : _insertStartText(insertIndex);
+    final insertEnd = insertIndex == null || insertStart == null
+        ? null
+        : _insertEndText(insertIndex, insertStart);
     final log = originalLog != null
         ? _ProductionTimeLogDraft(
             category: originalLog.category,
@@ -1667,15 +1733,17 @@ class _ProductionScreenState extends ConsumerState<ProductionScreen> {
         : _ProductionTimeLogDraft(
             category: category,
             selectedTaskOdooId: task.odooId,
-            heureDebut: _nextStartText(),
-            heureFin: _nextStartText(),
+            heureDebut: insertStart ?? _nextStartText(),
+            heureFin: insertEnd ?? _nextStartText(),
             codeTache: task.numItem ?? '',
           );
 
-    log.selectedTaskOdooId = task.odooId;
-    log.codeTache.text = task.numItem ?? '';
+    if (!isEditing) {
+      log.selectedTaskOdooId = task.odooId;
+      log.codeTache.text = task.numItem ?? '';
+    }
     if (log.heureDebut.text.trim().isEmpty) {
-      log.heureDebut.text = _nextStartText();
+      log.heureDebut.text = insertStart ?? _nextStartText();
     }
     if (log.heureFin.text.trim().isEmpty ||
         !_isEndAllowed(log.heureDebut.text, log.heureFin.text)) {
@@ -2607,32 +2675,177 @@ class _ProductionScreenState extends ConsumerState<ProductionScreen> {
           previousLog.dispose();
         });
         _rechainFrom(existingIndex);
+      } else if (insertIndex != null) {
+        final targetIndex = _clampLogIndex(insertIndex);
+        _timeLogs.insert(targetIndex, log);
+        _rechainFrom(targetIndex);
       } else {
         _timeLogs.add(log);
         _rechainFrom(_timeLogs.length - 1);
       }
     });
     _persistDraft();
+    if (insertIndex != null) {
+      final insertAtEnd = _clampLogIndex(insertIndex) >= _timeLogs.length - 1;
+      _showMessage(
+        insertAtEnd
+            ? 'Activite ajoutee.'
+            : 'Activite inseree. Verifie les horaires des activites suivantes.',
+        isError: false,
+      );
+    }
   }
 
   void _editLog(int index) {
-    final log = _timeLogs[index];
-    final task = _findTaskByLog(log);
-    if (task == null) {
-      _showMessage('Tache introuvable pour cette ligne.');
+    if (index < 0 || index >= _timeLogs.length) {
       return;
     }
+    final log = _timeLogs[index];
+    final task = _findTaskByLog(log) ?? _fallbackTaskFor(log);
+    final isDrillingNoh =
+        (task.categorieActivity ?? '').trim() == _drillingActivityCode ||
+        log.fromDe.text.trim().isNotEmpty ||
+        log.total.text.trim().isNotEmpty;
     _openEventEditor(
       category: log.category,
       task: task,
-      nohType:
-          log.category == 'NOH' &&
-              (task.categorieActivity ?? '').trim() == _drillingActivityCode
-          ? 'DRILLING'
-          : 'AUTRES',
+      nohType: log.category == 'NOH'
+          ? (isDrillingNoh ? 'DRILLING' : 'AUTRES')
+          : null,
       existingLog: log,
       existingIndex: index,
     );
+  }
+
+  /// Tache de secours quand la tache Odoo n'est plus presente dans la base
+  /// locale : l'edition reste possible (horaires, champs) au lieu de bloquer
+  /// avec « Tache introuvable ». Les identifiants deja stockes sont conserves.
+  Task _fallbackTaskFor(_ProductionTimeLogDraft log) {
+    final code = log.codeTache.text.trim();
+    return Task(
+      localId: -1,
+      odooId: log.selectedTaskOdooId ?? -1,
+      numItem: code.isEmpty ? null : code,
+      libelle: code.isEmpty ? 'Activite' : 'Activite $code',
+      categorie: _categoryCodes[log.category],
+    );
+  }
+
+  Future<String?> _pickCategory({String title = 'Choisir la categorie'}) {
+    return showDialog<String>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(24),
+          ),
+          title: Text(
+            title,
+            style: const TextStyle(fontWeight: FontWeight.w800),
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final category in _categories)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Container(
+                    width: 34,
+                    height: 34,
+                    decoration: BoxDecoration(
+                      color: _categoryColor(category).withValues(alpha: 0.14),
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(
+                      Icons.circle,
+                      size: 12,
+                      color: _categoryColor(category),
+                    ),
+                  ),
+                  title: Text(
+                    _categoryLabel(category),
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => Navigator.of(dialogContext).pop(category),
+                ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('Annuler'),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Future<void> _insertActivityAt(int index) async {
+    final safeIndex = _clampLogIndex(index);
+    final category = await _pickCategory(title: 'Inserer une activite');
+    if (category == null || !mounted) {
+      return;
+    }
+    if (category == 'NOH') {
+      await _openNohTypeSelector(insertIndex: safeIndex);
+    } else {
+      await _openTaskSelector(category, insertIndex: safeIndex);
+    }
+  }
+
+  Future<void> _changeActivity(int index) async {
+    if (index < 0 || index >= _timeLogs.length) {
+      return;
+    }
+    final category = await _pickCategory(title: "Changer l'activite");
+    if (category == null || !mounted) {
+      return;
+    }
+    if (category == 'NOH') {
+      await _openNohTypeSelector(replaceIndex: index);
+    } else {
+      await _openTaskSelector(category, replaceIndex: index);
+    }
+  }
+
+  /// Remplace la tache d'une ligne existante en conservant sa position et ses
+  /// horaires. Les champs operationnels ne sont conserves que si la categorie
+  /// ne change pas.
+  Future<void> _replaceActivityTask(
+    int index, {
+    required String category,
+    required Task task,
+    String? nohType,
+  }) async {
+    if (index < 0 || index >= _timeLogs.length) {
+      return;
+    }
+    final current = _timeLogs[index];
+    final sameCategory = current.category == category;
+    final updated = _ProductionTimeLogDraft(
+      category: category,
+      selectedTaskOdooId: task.odooId,
+      heureDebut: current.heureDebut.text.trim(),
+      heureFin: current.heureFin.text.trim(),
+      codeTache: task.numItem ?? '',
+      holeNo: sameCategory ? current.holeNo.text.trim() : '',
+      fromDe: sameCategory ? current.fromDe.text.trim() : '',
+      toA: sameCategory ? current.toA.text.trim() : '',
+      total: sameCategory ? current.total.text.trim() : '',
+      commentaire: current.commentaire.text.trim(),
+      distance: sameCategory ? current.distance.text.trim() : '',
+      duree: sameCategory ? current.duree.text.trim() : '',
+    );
+    await _openEventEditor(
+      category: category,
+      task: task,
+      nohType: nohType,
+      existingLog: updated,
+      existingIndex: index,
+    );
+    updated.dispose();
   }
 
   Future<void> _removeLog(int index) async {
@@ -3436,106 +3649,188 @@ class _ProductionScreenState extends ConsumerState<ProductionScreen> {
     }
 
     return Column(
-      children: List.generate(_timeLogs.length, (index) {
-        final log = _timeLogs[index];
-        final task = _findTaskByLog(log);
-        return Container(
-          margin: const EdgeInsets.only(bottom: 12),
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(22),
-            boxShadow: const [
-              BoxShadow(
-                color: Color(0x12000000),
-                blurRadius: 14,
-                offset: Offset(0, 6),
-              ),
-            ],
+      children: [
+        for (var index = 0; index < _timeLogs.length; index++) ...[
+          _buildInsertSeparator(index),
+          _buildLogCard(index),
+        ],
+        _buildAddActivityButton(),
+      ],
+    );
+  }
+
+  Widget _buildAddActivityButton() {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: SizedBox(
+        width: double.infinity,
+        child: FilledButton.icon(
+          onPressed: () => _insertActivityAt(_timeLogs.length),
+          icon: const Icon(Icons.add_rounded, size: 20),
+          label: const Text('Ajouter une activite'),
+          style: FilledButton.styleFrom(
+            backgroundColor: _designNavy,
+            foregroundColor: Colors.white,
+            padding: const EdgeInsets.symmetric(vertical: 14),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+            ),
+            textStyle: const TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w800,
+            ),
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildInsertSeparator(int index) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: SizedBox(
+        width: double.infinity,
+        child: OutlinedButton.icon(
+          onPressed: () => _insertActivityAt(index),
+          icon: const Icon(Icons.add_circle_outline_rounded, size: 18),
+          label: const Text('Inserer une activite ici'),
+          style: OutlinedButton.styleFrom(
+            foregroundColor: _designNavy,
+            backgroundColor: Colors.white,
+            side: const BorderSide(color: _border),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+            ),
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            textStyle: const TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildLogCard(int index) {
+    final log = _timeLogs[index];
+    final task = _findTaskByLog(log);
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(22),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x12000000),
+            blurRadius: 14,
+            offset: Offset(0, 6),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
             children: [
-              Row(
-                children: [
-                  Flexible(
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 6,
-                      ),
-                      decoration: BoxDecoration(
-                        color: _categoryColor(
-                          log.category,
-                        ).withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                      child: Text(
-                        _categoryLabel(log.category),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: _categoryColor(log.category),
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
+              Flexible(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: _categoryColor(
+                      log.category,
+                    ).withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    _categoryLabel(log.category),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: _categoryColor(log.category),
+                      fontWeight: FontWeight.w800,
                     ),
                   ),
-                  const SizedBox(width: 10),
-                  Text(
-                    '${log.heureDebut.text.trim()} - ${log.heureFin.text.trim()}',
-                    style: const TextStyle(fontWeight: FontWeight.w700),
-                  ),
-                  const Spacer(),
-                  IconButton(
-                    onPressed: () => _editLog(index),
-                    icon: const Icon(Icons.edit_outlined),
-                  ),
-                  IconButton(
-                    onPressed: () => _removeLog(index),
-                    icon: const Icon(
-                      Icons.delete_outline_rounded,
-                      color: Colors.redAccent,
-                    ),
-                  ),
-                ],
+                ),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(width: 10),
               Text(
-                task?.libelle ?? 'Activite introuvable',
-                style: const TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w800,
+                '${log.heureDebut.text.trim()} - ${log.heureFin.text.trim()}',
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+              const Spacer(),
+              IconButton(
+                onPressed: () => _removeLog(index),
+                icon: const Icon(
+                  Icons.delete_outline_rounded,
+                  color: Colors.redAccent,
                 ),
               ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  if (log.codeTache.text.trim().isNotEmpty)
-                    _smallMeta('Code ${log.codeTache.text.trim()}'),
-                  if (log.holeNo.text.trim().isNotEmpty)
-                    _smallMeta('Hole NO : ${log.holeNo.text.trim()}'),
-                  if (log.duree.text.trim().isNotEmpty)
-                    _smallMeta('Duree : ${log.duree.text.trim()}'),
-                  if (log.total.text.trim().isNotEmpty)
-                    _smallMeta('Total : ${log.total.text.trim()}'),
-                  if (log.distance.text.trim().isNotEmpty)
-                    _smallMeta('Dist.: ${log.distance.text.trim()}'),
-                ],
-              ),
-              if (log.commentaire.text.trim().isNotEmpty) ...[
-                const SizedBox(height: 10),
-                Text(
-                  log.commentaire.text.trim(),
-                  style: TextStyle(color: Colors.grey.shade700),
-                ),
-              ],
             ],
           ),
-        );
-      }),
+          const SizedBox(height: 12),
+          Text(
+            task?.libelle ?? 'Activite introuvable',
+            style: const TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              if (log.codeTache.text.trim().isNotEmpty)
+                _smallMeta('Code ${log.codeTache.text.trim()}'),
+              if (log.holeNo.text.trim().isNotEmpty)
+                _smallMeta('Hole NO : ${log.holeNo.text.trim()}'),
+              if (log.duree.text.trim().isNotEmpty)
+                _smallMeta('Duree : ${log.duree.text.trim()}'),
+              if (log.total.text.trim().isNotEmpty)
+                _smallMeta('Total : ${log.total.text.trim()}'),
+              if (log.distance.text.trim().isNotEmpty)
+                _smallMeta('Dist.: ${log.distance.text.trim()}'),
+            ],
+          ),
+          if (log.commentaire.text.trim().isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Text(
+              log.commentaire.text.trim(),
+              style: TextStyle(color: Colors.grey.shade700),
+            ),
+          ],
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            children: [
+              TextButton.icon(
+                onPressed: () => _editLog(index),
+                icon: const Icon(Icons.edit_outlined, size: 18),
+                label: const Text('Modifier'),
+                style: TextButton.styleFrom(
+                  foregroundColor: _designNavy,
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                ),
+              ),
+              TextButton.icon(
+                onPressed: () => _changeActivity(index),
+                icon: const Icon(Icons.swap_horiz_rounded, size: 18),
+                label: const Text("Changer l'activite"),
+                style: TextButton.styleFrom(
+                  foregroundColor: const Color(0xFF2457C5),
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 
