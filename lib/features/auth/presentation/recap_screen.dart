@@ -457,6 +457,21 @@ class _RecapScreenState extends ConsumerState<RecapScreen> {
     return '${hours.toString().padLeft(2, '0')}:${minutes.toString().padLeft(2, '0')}';
   }
 
+  /// Duree en heures entre deux horaires "HH:MM".
+  /// Gere le passage de minuit (ex. 20:00 -> 02:00 = 6 h).
+  double _durationHours(String start, String end) {
+    final startValue = _parseHour(start);
+    final endValue = _parseHour(end);
+    if (startValue == null || endValue == null) {
+      return 0;
+    }
+    var duration = endValue - startValue;
+    if (duration < 0) {
+      duration += 24;
+    }
+    return duration;
+  }
+
   String _formatNumericValue(double? value) {
     if (value == null) {
       return '0';
@@ -1907,6 +1922,50 @@ class _RecapScreenState extends ConsumerState<RecapScreen> {
     );
   }
 
+  /// Carte "Heures equipements auxiliaires" : somme des heures d'utilisation
+  /// saisies dans la section Equipement / Fuel, en excluant la foreuse.
+  Widget _buildAuxEquipmentHoursSection() {
+    final draft = ref.watch(reportDraftProvider);
+    final foreuseId = draft.foreuseOdooId;
+
+    final totals = <String, double>{};
+    for (final row in draft.fuelLogs) {
+      if (foreuseId != null && row.equipmentOdooId == foreuseId) {
+        continue;
+      }
+      final hours = _durationHours(row.hDebut, row.hFin);
+      if (hours <= 0) {
+        continue;
+      }
+      final name = row.equipement.trim().isEmpty
+          ? 'Equipement non renseigne'
+          : row.equipement.trim();
+      totals.update(name, (value) => value + hours, ifAbsent: () => hours);
+    }
+
+    if (totals.isEmpty) {
+      return _buildEmptyState(
+        'Aucune heure d\'utilisation d\'equipement auxiliaire renseignee.',
+      );
+    }
+
+    final entries = totals.entries.toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        ...entries.map(
+          (entry) => _buildInfoRow(
+            entry.key,
+            _formatDecimalHour(entry.value),
+          ),
+        ),
+        
+      ],
+    );
+  }
+
   void _addSignaturePoint(
     List<Offset?> points,
     Offset point,
@@ -2550,6 +2609,13 @@ class _RecapScreenState extends ConsumerState<RecapScreen> {
                         ),
                       ],
                     ),
+                  ),
+                  _buildSectionCard(
+                    title: 'Heures equipements auxiliaires',
+                    icon: Icons.timer_outlined,
+                    accent: const Color(0xFF8A3FFC),
+                    onEdit: () => _openScreen(const DrillingFuelForm()),
+                    child: _buildAuxEquipmentHoursSection(),
                   ),
                   _buildSectionCard(
                     title: 'Ligne de temps',

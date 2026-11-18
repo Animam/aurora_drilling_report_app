@@ -24,7 +24,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   static const _muted = Color(0xFF69758C);
   static const _border = Color(0xFFD7DFEA);
 
-  final _dbController = TextEditingController(text: 'TRAINING'); //Aurora_db_prod
+  final _dbController = TextEditingController(text: 'Aurora_db_prod'); //Aurora_db_prod TRAINING
   final _loginController = TextEditingController();
   final _passwordController = TextEditingController();
 

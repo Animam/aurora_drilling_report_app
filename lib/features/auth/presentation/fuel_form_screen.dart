@@ -921,6 +921,7 @@ class _DrillingFuelFormState extends ConsumerState<DrillingFuelForm> {
     required String label,
     required TextEditingController controller,
     required List<String> allowedTimes,
+    bool enabled = true,
   }) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -928,12 +929,14 @@ class _DrillingFuelFormState extends ConsumerState<DrillingFuelForm> {
         _buildFieldLabel(label),
         const SizedBox(height: 8),
         InkWell(
-          onTap: () => _showTimeSpinner(context, controller, allowedTimes),
+          onTap: enabled
+              ? () => _showTimeSpinner(context, controller, allowedTimes)
+              : null,
           borderRadius: BorderRadius.circular(16),
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
             decoration: BoxDecoration(
-              color: Colors.white,
+              color: enabled ? Colors.white : const Color(0xFFF0F2F5),
               borderRadius: BorderRadius.circular(16),
               border: Border.all(color: _border),
             ),
@@ -944,16 +947,18 @@ class _DrillingFuelFormState extends ConsumerState<DrillingFuelForm> {
                     controller.text.trim().isEmpty
                         ? '--:--'
                         : controller.text.trim(),
-                    style: const TextStyle(
-                      color: _textDark,
+                    style: TextStyle(
+                      color: enabled ? _textDark : _muted,
                       fontWeight: FontWeight.w800,
                     ),
                   ),
                 ),
-                const Icon(
-                  Icons.access_time_rounded,
+                Icon(
+                  enabled
+                      ? Icons.access_time_rounded
+                      : Icons.lock_outline_rounded,
                   size: 18,
-                  color: _accentOrange,
+                  color: enabled ? _accentOrange : _muted,
                 ),
               ],
             ),
@@ -965,6 +970,8 @@ class _DrillingFuelFormState extends ConsumerState<DrillingFuelForm> {
 
   Widget _buildFuelCard(int index) {
     final item = _items[index];
+    final foreuseId = ref.read(reportDraftProvider).foreuseOdooId;
+    final isForeuse = foreuseId != null && item.equipmentOdooId == foreuseId;
     return Container(
       margin: const EdgeInsets.only(bottom: 14),
       decoration: BoxDecoration(
@@ -1064,6 +1071,7 @@ class _DrillingFuelFormState extends ConsumerState<DrillingFuelForm> {
                     label: 'Heure. D',
                     controller: item.hDebut,
                     allowedTimes: _allowedStartTimesFor(item),
+                    enabled: !isForeuse,
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -1072,10 +1080,34 @@ class _DrillingFuelFormState extends ConsumerState<DrillingFuelForm> {
                     label: 'Heure. F',
                     controller: item.hFin,
                     allowedTimes: _allowedEndTimesFor(item),
+                    enabled: !isForeuse,
                   ),
                 ),
               ],
             ),
+            if (isForeuse) ...[
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  const Icon(
+                    Icons.lock_outline_rounded,
+                    size: 14,
+                    color: _muted,
+                  ),
+                  const SizedBox(width: 6),
+                  const Expanded(
+                    child: Text(
+                      'Heures de la foreuse non modifiables.',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: _muted,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
             const SizedBox(height: 14),
             InkWell(
               onTap: () {

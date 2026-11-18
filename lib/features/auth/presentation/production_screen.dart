@@ -208,6 +208,9 @@ class _ProductionScreenState extends ConsumerState<ProductionScreen> {
   static const List<String> _categories = ['NOH', 'DOWN', 'DELAY', 'STANDBY'];
   static const Map<String, String> _categoryLabels = {
     'NOH': 'Net Operating Hours',
+    'DOWN': 'PANNE / DOWN',
+    'DELAY': 'RETARD / DELAY',
+    'STANDBY': 'ATTENTE / STANDBY',
   };
   static const Map<String, String> _categoryCodes = {
     'NOH': '1',
@@ -1392,7 +1395,9 @@ class _ProductionScreenState extends ConsumerState<ProductionScreen> {
   Future<void> _openTaskSelector(String category, {String? nohType}) async {
     final tasks = _tasksForCategory(category, nohType: nohType);
     if (tasks.isEmpty) {
-      final label = nohType == null ? category : '$category - $nohType';
+      final label = nohType == null
+          ? _categoryLabel(category)
+          : '${_categoryLabel(category)} - $nohType';
       _showMessage('Aucune activite disponible pour $label.');
       return;
     }
@@ -1469,8 +1474,8 @@ class _ProductionScreenState extends ConsumerState<ProductionScreen> {
                       children: [
                         Text(
                           nohType == null
-                              ? 'Activites $category'
-                              : 'Activites $category - $nohType',
+                              ? 'Activites ${_categoryLabel(category)}'
+                              : 'Activites ${_categoryLabel(category)} - $nohType',
                           style: const TextStyle(
                             fontWeight: FontWeight.w800,
                             fontSize: 18,
@@ -3453,22 +3458,26 @@ class _ProductionScreenState extends ConsumerState<ProductionScreen> {
             children: [
               Row(
                 children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 6,
-                    ),
-                    decoration: BoxDecoration(
-                      color: _categoryColor(
-                        log.category,
-                      ).withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                    child: Text(
-                      log.category,
-                      style: TextStyle(
-                        color: _categoryColor(log.category),
-                        fontWeight: FontWeight.w800,
+                  Flexible(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        color: _categoryColor(
+                          log.category,
+                        ).withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        _categoryLabel(log.category),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: _categoryColor(log.category),
+                          fontWeight: FontWeight.w800,
+                        ),
                       ),
                     ),
                   ),
