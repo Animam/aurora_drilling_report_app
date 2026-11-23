@@ -283,10 +283,38 @@ Un bouton **« Ajouter une activité »** est également affiché sous la derni�
 activité : plus besoin de remonter jusqu'aux tuiles quand la ligne de temps est
 longue.
 
+Le choix de la catégorie (ajout, insertion ou changement d'activité) s'affiche
+en **cartes** : horizontales sur grand écran, verticales sur petit écran.
+
 ### Hole No. — suggestion
 
 Un seul trou est proposé à la fois dans le champ **Hole No.** : le trou le plus
 récent de la feuille en cours, sinon le dernier trou enregistré du projet.
+
+### Forage — correction d'un mettrage déjà saisi
+
+Les passes de forage d'un même trou forment une chaîne : le `A` d'une passe est
+le `De` de la suivante. Le `De` est donc calculé automatiquement et n'est pas
+saisissable.
+
+Modifier une passe **antérieure** est autorisé, même si une passe plus profonde
+existe déjà sur le même trou. Exemple :
+
+| Avant | Après |
+|---|---|
+| trou x : `10 → 20` | trou x : `10 → 21` |
+| trou x : `20 → 30` | trou x : `21 → 30` |
+
+Le `De` des passes suivantes est réaligné automatiquement sur le nouveau `A`,
+**leur `A` restant inchangé** : la profondeur finale atteinte n'est pas modifiée,
+seule la longueur de la passe suivante s'ajuste. Un message « Mettrages des
+activités suivantes ajustés » s'affiche.
+
+Le `A` d'une passe ne peut pas dépasser celui de la passe suivante : le message
+« A doit être strictement inférieur au mettrage de l'activité suivante (…) »
+bloque la saisie plutôt que de créer des intervalles qui se chevauchent.
+L'ancien blocage « De doit être supérieur ou égal à … » ne s'applique plus aux
+passes antérieures : seul le mettrage réellement précédent est pris en compte.
 
 ### Insérer une activité oubliée entre deux activités
 

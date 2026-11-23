@@ -534,7 +534,17 @@ class _ProductionScreenState extends ConsumerState<ProductionScreen> {
         (task.categorieActivity ?? '').trim() == _drillingActivityCode;
   }
 
-  int? _maxToDimFromCurrentDraft(String holeNo, {int? excludeIndex}) {
+  /// Plus grand `A` des lignes de forage d'un trou.
+  ///
+  /// Quand [beforeIndex] est fourni (edition ou insertion), seules les lignes
+  /// qui PRECEDENT la ligne concernee representent une progression deja
+  /// realisee. Les lignes suivantes sont des successeurs : elles ne doivent
+  /// jamais servir a bloquer la modification d'une passe anterieure.
+  int? _maxToDimFromCurrentDraft(
+    String holeNo, {
+    int? excludeIndex,
+    int? beforeIndex,
+  }) {
     final normalizedHole = holeNo.trim().toLowerCase();
     if (normalizedHole.isEmpty) {
       return null;
@@ -542,7 +552,11 @@ class _ProductionScreenState extends ConsumerState<ProductionScreen> {
 
     int? maxToDim;
     for (var index = 0; index < _timeLogs.length; index++) {
-      if (excludeIndex != null && index == excludeIndex) {
+      if (beforeIndex != null) {
+        if (index >= beforeIndex) {
+          continue;
+        }
+      } else if (excludeIndex != null && index == excludeIndex) {
         continue;
       }
       final row = _timeLogs[index];
@@ -561,6 +575,39 @@ class _ProductionScreenState extends ConsumerState<ProductionScreen> {
       }
     }
     return maxToDim;
+  }
+
+  /// Prochain `A` de forage sur le meme trou, en demarrant a [fromIndex].
+  /// Avec [deepest], parcourt tous les successeurs et renvoie le plus grand.
+  int? _nextDrillingToDim(
+    String holeNo,
+    int fromIndex, {
+    bool deepest = false,
+  }) {
+    final normalizedHole = holeNo.trim().toLowerCase();
+    if (normalizedHole.isEmpty || fromIndex < 0) {
+      return null;
+    }
+
+    int? result;
+    for (var index = fromIndex; index < _timeLogs.length; index++) {
+      final row = _timeLogs[index];
+      if (!_isDrillingLog(row) ||
+          row.holeNo.text.trim().toLowerCase() != normalizedHole) {
+        continue;
+      }
+      final toDim = int.tryParse(row.toA.text.trim());
+      if (toDim == null) {
+        continue;
+      }
+      if (!deepest) {
+        return toDim;
+      }
+      if (result == null || toDim > result) {
+        result = toDim;
+      }
+    }
+    return result;
   }
 
   List<String> _holeSuggestions(String query, {int? excludeIndex}) {
@@ -583,7 +630,11 @@ class _ProductionScreenState extends ConsumerState<ProductionScreen> {
     );
   }
 
-  Future<int?> _maxToDimForHole(String holeNo, {int? excludeIndex}) async {
+  Future<int?> _maxToDimForHole(
+    String holeNo, {
+    int? excludeIndex,
+    int? beforeIndex,
+  }) async {
     final normalizedHole = holeNo.trim();
     if (normalizedHole.isEmpty) {
       return null;
@@ -611,13 +662,32 @@ class _ProductionScreenState extends ConsumerState<ProductionScreen> {
         break;
       }
     }
-    // Si la ligne editee a une toA >= serverMax, la ligne courante est tres
-    // probablement la source du serverMax (sync anterieure de cette feuille).
-    // On ignore serverMax pour ne pas se bloquer soi-meme.
+    // Un serverMax deja couvert par une ligne de la feuille en cours ne vient
+    // pas d'une feuille precedente : c'est cette feuille qui l'a produit lors
+    // d'une synchronisation anterieure. Le garder bloquerait la correction
+    // d'une passe anterieure (ex. 10->20 / 20->30, serverMax = 30).
+    // En edition les successeurs commencent apres la ligne modifiee ; en
+    // insertion ils commencent a la position visee (la ligne y est decalee).
+    final int? successorStart;
+    if (excludeIndex != null) {
+      successorStart = excludeIndex + 1;
+    } else if (beforeIndex != null) {
+      successorStart = beforeIndex;
+    } else {
+      successorStart = null;
+    }
+    final successorMax =
+        successorStart != null
+            ? _nextDrillingToDim(
+              normalizedHole,
+              successorStart,
+              deepest: true,
+            )
+            : null;
     final shouldIgnoreServerMax =
         serverMax != null &&
-        editedLineToDim != null &&
-        serverMax <= editedLineToDim;
+        ((editedLineToDim != null && serverMax <= editedLineToDim) ||
+            (successorMax != null && serverMax <= successorMax));
     if (serverMax != null && !shouldIgnoreServerMax) {
       values.add(serverMax);
     }
@@ -648,6 +718,7 @@ class _ProductionScreenState extends ConsumerState<ProductionScreen> {
     final draftMax = _maxToDimFromCurrentDraft(
       normalizedHole,
       excludeIndex: excludeIndex,
+      beforeIndex: beforeIndex,
     );
     if (draftMax != null) {
       values.add(draftMax);
@@ -1275,6 +1346,45 @@ class _ProductionScreenState extends ConsumerState<ProductionScreen> {
     }
   }
 
+  /// Realigne le `De` des lignes de forage qui suivent [index] sur le meme trou.
+  /// Le `A` des successeurs n'est jamais modifie : seule la frontiere entre deux
+  /// passes est corrigee (10->20 devient 10->21, 20->30 devient 21->30).
+  int _rechainHoleDepthsFrom(int index, _ProductionTimeLogDraft edited) {
+    if (index < 0 || index >= _timeLogs.length || !_isDrillingLog(edited)) {
+      return 0;
+    }
+    final holeNo = edited.holeNo.text.trim().toLowerCase();
+    if (holeNo.isEmpty) {
+      return 0;
+    }
+    final editedTo = int.tryParse(edited.toA.text.trim());
+    if (editedTo == null) {
+      return 0;
+    }
+
+    var previousTo = editedTo;
+    var adjusted = 0;
+    for (var i = index + 1; i < _timeLogs.length; i++) {
+      final log = _timeLogs[i];
+      if (!_isDrillingLog(log) ||
+          log.holeNo.text.trim().toLowerCase() != holeNo) {
+        continue;
+      }
+      final nextTo = int.tryParse(log.toA.text.trim());
+      if (nextTo == null) {
+        continue;
+      }
+      final alignedFrom = previousTo.toString();
+      if (log.fromDe.text.trim() != alignedFrom) {
+        log.fromDe.text = alignedFrom;
+        adjusted++;
+      }
+      _recomputeTotals(log);
+      previousTo = nextTo;
+    }
+    return adjusted;
+  }
+
   List<String> _allowedEndTimes(String startText) {
     final start = _parseHour(startText);
     if (start == null) {
@@ -1751,6 +1861,12 @@ class _ProductionScreenState extends ConsumerState<ProductionScreen> {
     }
     _recomputeTotals(log);
 
+    // En edition, la ligne elle-meme et ses successeurs ne sont pas une
+    // progression deja realisee. En insertion, les lignes a partir de la
+    // position visee sont des successeurs. En ajout en fin, insertIndex vaut
+    // null et toutes les lignes comptent.
+    final progressBeforeIndex = existingIndex ?? insertIndex;
+
     final effectiveNohType = category == 'NOH'
         ? (nohType ??
               (((task.categorieActivity ?? '').trim() == _drillingActivityCode)
@@ -1818,6 +1934,7 @@ class _ProductionScreenState extends ConsumerState<ProductionScreen> {
         maxToDim = await _maxToDimForHole(
           normalizedHole,
           excludeIndex: existingIndex,
+          beforeIndex: progressBeforeIndex,
         );
       } catch (_) {
         // Peut arriver si le widget est dispose pendant l'await (ref invalide).
@@ -2359,11 +2476,33 @@ class _ProductionScreenState extends ConsumerState<ProductionScreen> {
                                               await _maxToDimForHole(
                                                 log.holeNo.text.trim(),
                                                 excludeIndex: existingIndex,
+                                                beforeIndex:
+                                                    progressBeforeIndex,
                                               );
                                           if (maxToDim != null &&
                                               fromValue < maxToDim) {
                                             _showMessage(
                                               'Pour le hole ${log.holeNo.text.trim()}, De doit etre superieur ou egal a $maxToDim.',
+                                            );
+                                            return;
+                                          }
+
+                                          // Le rechainage ne modifie pas le A des
+                                          // passes suivantes : la nouvelle borne ne
+                                          // doit donc pas les empieter.
+                                          final successorStart =
+                                              (existingIndex ??
+                                                  insertIndex ??
+                                                  _timeLogs.length) +
+                                              (existingIndex != null ? 1 : 0);
+                                          final nextToDim = _nextDrillingToDim(
+                                            log.holeNo.text.trim(),
+                                            successorStart,
+                                          );
+                                          if (nextToDim != null &&
+                                              toValue >= nextToDim) {
+                                            _showMessage(
+                                              'A doit etre strictement inferieur au mettrage de l activite suivante ($nextToDim).',
                                             );
                                             return;
                                           }
@@ -2664,6 +2803,7 @@ class _ProductionScreenState extends ConsumerState<ProductionScreen> {
       return;
     }
 
+    var depthRowsAdjusted = 0;
     setState(() {
       if (isEditing && existingIndex != null) {
         final previousLog = _timeLogs[existingIndex];
@@ -2675,10 +2815,12 @@ class _ProductionScreenState extends ConsumerState<ProductionScreen> {
           previousLog.dispose();
         });
         _rechainFrom(existingIndex);
+        depthRowsAdjusted = _rechainHoleDepthsFrom(existingIndex, log);
       } else if (insertIndex != null) {
         final targetIndex = _clampLogIndex(insertIndex);
         _timeLogs.insert(targetIndex, log);
         _rechainFrom(targetIndex);
+        depthRowsAdjusted = _rechainHoleDepthsFrom(targetIndex, log);
       } else {
         _timeLogs.add(log);
         _rechainFrom(_timeLogs.length - 1);
@@ -2687,10 +2829,19 @@ class _ProductionScreenState extends ConsumerState<ProductionScreen> {
     _persistDraft();
     if (insertIndex != null) {
       final insertAtEnd = _clampLogIndex(insertIndex) >= _timeLogs.length - 1;
+      final baseMessage =
+          insertAtEnd
+              ? 'Activite ajoutee.'
+              : 'Activite inseree. Verifie les horaires des activites suivantes.';
       _showMessage(
-        insertAtEnd
-            ? 'Activite ajoutee.'
-            : 'Activite inseree. Verifie les horaires des activites suivantes.',
+        depthRowsAdjusted > 0
+            ? '$baseMessage Mettrages des activites suivantes ajustes.'
+            : baseMessage,
+        isError: false,
+      );
+    } else if (depthRowsAdjusted > 0) {
+      _showMessage(
+        'Mettrages des activites suivantes ajustes.',
         isError: false,
       );
     }
@@ -2735,56 +2886,172 @@ class _ProductionScreenState extends ConsumerState<ProductionScreen> {
     return showDialog<String>(
       context: context,
       builder: (dialogContext) {
-        return AlertDialog(
+        final screenWidth = MediaQuery.of(dialogContext).size.width;
+        final contentWidth =
+            (screenWidth - 32).clamp(0.0, 760.0).toDouble() - 40;
+        final horizontal = contentWidth >= 560;
+
+        return Dialog(
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(24),
           ),
-          title: Text(
-            title,
-            style: const TextStyle(fontWeight: FontWeight.w800),
+          insetPadding: const EdgeInsets.symmetric(
+            horizontal: 16,
+            vertical: 24,
           ),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (final category in _categories)
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: Container(
-                    width: 34,
-                    height: 34,
-                    decoration: BoxDecoration(
-                      color: _categoryColor(category).withValues(alpha: 0.14),
-                      shape: BoxShape.circle,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 760),
+            child: SizedBox(
+              width: double.maxFinite,
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            title,
+                            style: const TextStyle(
+                              fontSize: 20,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                        IconButton(
+                          onPressed: () => Navigator.of(dialogContext).pop(),
+                          icon: const Icon(Icons.close_rounded),
+                        ),
+                      ],
                     ),
-                    child: Icon(
-                      Icons.circle,
-                      size: 12,
-                      color: _categoryColor(category),
+                    const Text(
+                      'Touche une categorie pour continuer.',
+                      style: TextStyle(color: _muted),
                     ),
-                  ),
-                  title: Text(
-                    _categoryLabel(category),
-                    style: const TextStyle(fontWeight: FontWeight.w700),
-                  ),
-                  trailing: const Icon(Icons.chevron_right_rounded),
-                  onTap: () => Navigator.of(dialogContext).pop(category),
+                    const SizedBox(height: 16),
+                    if (horizontal)
+                      IntrinsicHeight(
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            for (var index = 0;
+                                index < _categories.length;
+                                index++) ...[
+                              if (index > 0) const SizedBox(width: 10),
+                              Expanded(
+                                child: _buildCategoryPickerCard(
+                                  _categories[index],
+                                  horizontal: true,
+                                  onTap: () => Navigator.of(dialogContext)
+                                      .pop(_categories[index]),
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      )
+                    else
+                      Column(
+                        children: [
+                          for (var index = 0;
+                              index < _categories.length;
+                              index++) ...[
+                            if (index > 0) const SizedBox(height: 10),
+                            _buildCategoryPickerCard(
+                              _categories[index],
+                              horizontal: false,
+                              onTap: () => Navigator.of(dialogContext)
+                                  .pop(_categories[index]),
+                            ),
+                          ],
+                        ],
+                      ),
+                  ],
                 ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(),
-              child: const Text('Annuler'),
+              ),
             ),
-          ],
+          ),
         );
       },
     );
   }
 
+  Widget _buildCategoryPickerCard(
+    String category, {
+    required bool horizontal,
+    required VoidCallback onTap,
+  }) {
+    final accent = _categoryColor(category);
+    final iconBox = Container(
+      width: horizontal ? 38 : 34,
+      height: horizontal ? 38 : 34,
+      decoration: BoxDecoration(
+        color: accent.withValues(alpha: 0.16),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Icon(
+        Icons.bolt_rounded,
+        color: accent,
+        size: horizontal ? 20 : 18,
+      ),
+    );
+    final label = Text(
+      _categoryLabel(category),
+      maxLines: 2,
+      overflow: TextOverflow.ellipsis,
+      style: const TextStyle(
+        color: _textDark,
+        fontSize: 15,
+        fontWeight: FontWeight.w900,
+      ),
+    );
+
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(18),
+        child: Ink(
+          padding: EdgeInsets.symmetric(
+            horizontal: 12,
+            vertical: horizontal ? 14 : 12,
+          ),
+          decoration: BoxDecoration(
+            color: accent.withValues(alpha: 0.07),
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: accent.withValues(alpha: 0.30)),
+          ),
+          child: horizontal
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    iconBox,
+                    const SizedBox(height: 12),
+                    label,
+                  ],
+                )
+              : Row(
+                  children: [
+                    iconBox,
+                    const SizedBox(width: 12),
+                    Expanded(child: label),
+                    Icon(Icons.chevron_right_rounded, color: accent),
+                  ],
+                ),
+        ),
+      ),
+    );
+  }
+
   Future<void> _insertActivityAt(int index) async {
     final safeIndex = _clampLogIndex(index);
-    final category = await _pickCategory(title: 'Inserer une activite');
+    final atEnd = safeIndex >= _timeLogs.length;
+    final category = await _pickCategory(
+      title: atEnd ? 'Ajouter une activite' : 'Inserer une activite',
+    );
     if (category == null || !mounted) {
       return;
     }
