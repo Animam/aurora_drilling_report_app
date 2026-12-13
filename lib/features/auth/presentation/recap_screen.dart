@@ -237,8 +237,8 @@ class _RecapScreenState extends ConsumerState<RecapScreen> {
       lignes
           .map(
             (row) => ReportTimeLogDraft(
-              heureDebut: _formatDecimalHour(row.dateD),
-              heureFin: _formatDecimalHour(row.dateF),
+              heureDebut: _formatShiftClockHour(row.dateD),
+              heureFin: _formatShiftClockHour(row.dateF),
               codeTache: row.item,
               holeNo: row.holeNo ?? '',
               fromDe: row.fromDim?.toString() ?? '',
@@ -300,10 +300,10 @@ class _RecapScreenState extends ConsumerState<RecapScreen> {
                   )?.name ??
                   '',
               qtyFuel: _formatNumericValue(row.qytFuel),
-              hDebut: _formatDecimalHour(row.dateDEqui),
-              hFin: _formatDecimalHour(row.dateFEqui),
-              hDebutRavi: _formatDecimalHour(row.dateDRavi),
-              hFinRavi: _formatDecimalHour(row.dateFRavi),
+              hDebut: _formatShiftClockHour(row.dateDEqui),
+              hFin: _formatShiftClockHour(row.dateFEqui),
+              hDebutRavi: _formatShiftClockHour(row.dateDRavi),
+              hFinRavi: _formatShiftClockHour(row.dateFRavi),
             ),
           )
           .toList(growable: false),
@@ -457,6 +457,21 @@ class _RecapScreenState extends ConsumerState<RecapScreen> {
     return '${hours.toString().padLeft(2, '0')}:${minutes.toString().padLeft(2, '0')}';
   }
 
+  /// Heure de poste (pas une duree) : 24:00 a minuit, puis 00:01, 00:05...
+  /// Les durees et totaux continuent a utiliser _formatDecimalHour.
+  String _formatShiftClockHour(double? value) {
+    if (value == null) {
+      return '';
+    }
+    final totalMinutes = (value * 60).round();
+    if (totalMinutes == 24 * 60) {
+      return '24:00';
+    }
+    final hours = ((totalMinutes ~/ 60) % 24).toString().padLeft(2, '0');
+    final minutes = (totalMinutes % 60).toString().padLeft(2, '0');
+    return '$hours:$minutes';
+  }
+
   /// Duree en heures entre deux horaires "HH:MM".
   /// Gere le passage de minuit (ex. 20:00 -> 02:00 = 6 h).
   double _durationHours(String start, String end) {
@@ -523,8 +538,8 @@ class _RecapScreenState extends ConsumerState<RecapScreen> {
     final row = ReportFuelLogDraft(
       equipmentOdooId: foreuse.odooId,
       equipement: foreuse.name,
-      hDebut: _formatDecimalHour(_shiftStartValue(draft)),
-      hFin: _formatDecimalHour(_shiftEndValue(draft) % 24.0),
+      hDebut: _formatShiftClockHour(_shiftStartValue(draft)),
+      hFin: _formatShiftClockHour(_shiftEndValue(draft)),
     );
     ref.read(reportDraftProvider.notifier).setFuelLogs([
       row,

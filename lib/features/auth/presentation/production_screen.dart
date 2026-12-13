@@ -507,8 +507,9 @@ class _ProductionScreenState extends ConsumerState<ProductionScreen> {
             'note': row.commentaire.text.trim().isEmpty
                 ? null
                 : row.commentaire.text.trim(),
-            'date_d': _parseHour(row.heureDebut.text.trim()),
-            'date_f': _parseHour(row.heureFin.text.trim()),
+            'date_d': _persistHour(row.heureDebut.text),
+            'date_f': _persistHour(row.heureFin.text),
+            // rr est une duree : ne jamais la ramener dans le poste.
             'rr': _parseHour(row.duree.text.trim()),
             'distance': int.tryParse(row.distance.text.trim()),
             'from_dim': int.tryParse(row.fromDe.text.trim()),
@@ -1140,6 +1141,11 @@ class _ProductionScreenState extends ConsumerState<ProductionScreen> {
 
   String _formatHour(double value) {
     final totalMinutes = (value * 60).round();
+    // Minuit pile s'affiche 24:00 : c'est la valeur attendue par Odoo.
+    // Au-dela, on reprend l'affichage d'une horloge (00:01, 00:05...).
+    if (totalMinutes == 24 * 60) {
+      return '24:00';
+    }
     final hours = ((totalMinutes ~/ 60) % 24).toString().padLeft(2, '0');
     final minutes = (totalMinutes % 60).toString().padLeft(2, '0');
     return '$hours:$minutes';
@@ -1176,9 +1182,16 @@ class _ProductionScreenState extends ConsumerState<ProductionScreen> {
     return value < shiftStart ? value + 24.0 : value;
   }
 
+  /// Heure affichee sous forme d'horloge (00:05 apres minuit) mais enregistree
+  /// avec le decalage du poste de nuit (24.083...), attendu par Odoo.
+  double? _persistHour(String text) {
+    final value = _parseHour(text.trim());
+    return value == null ? null : _normalizeForShift(value);
+  }
+
   String _shiftStartText() => _formatHour(_shiftStart());
 
-  String _shiftEndText() => _formatHour(_shiftEnd() % 24.0);
+  String _shiftEndText() => _formatHour(_shiftEnd());
 
   String _nextStartText() {
     if (_timeLogs.isNotEmpty) {
@@ -1458,7 +1471,16 @@ class _ProductionScreenState extends ConsumerState<ProductionScreen> {
       return null;
     }
 
-    var selectedIndex = allowedTimes.indexOf(currentValue ?? '');
+    // Les anciens brouillons peuvent contenir 00:00 pour la fin de poste.
+    // La nouvelle selection propose 24:00 : on la preselectionne pour ne pas
+    // repartir de l'heure de debut.
+    var selectedValue = currentValue ?? '';
+    if (selectedValue == '00:00' &&
+        !allowedTimes.contains('00:00') &&
+        allowedTimes.contains('24:00')) {
+      selectedValue = '24:00';
+    }
+    var selectedIndex = allowedTimes.indexOf(selectedValue);
     if (selectedIndex < 0) {
       selectedIndex = 0;
     }
@@ -1903,6 +1925,11 @@ class _ProductionScreenState extends ConsumerState<ProductionScreen> {
     }.contains(category);
     final isLockedDrillingFromField =
         category == 'NOH' && effectiveNohType == 'DRILLING' && showFromToFields;
+    // Le De d'une passe de forage est normalement calcule automatiquement.
+    // Il reste protege tant que l'utilisateur n'a pas explicitement accepte
+    // l'avertissement : l'accord ne vaut que pour cette ouverture de l'editeur.
+    bool drillingFromUnlocked = false;
+    final FocusNode drillingFromFocus = FocusNode();
     int? lastKnownToDim;
     var holeProgressInitialized = false;
 
@@ -2366,7 +2393,74 @@ class _ProductionScreenState extends ConsumerState<ProductionScreen> {
                                       ),
                                       inlineLabel: true,
                                       enabled: isStepEnabled('from'),
-                                      readOnly: isLockedDrillingFromField,
+                                      focusNode:
+                                          isLockedDrillingFromField
+                                              ? drillingFromFocus
+                                              : null,
+                                      onTap:
+                                          isLockedDrillingFromField &&
+                                                  !drillingFromUnlocked
+                                              ? () async {
+                                                  final accepted =
+                                                      await showDialog<bool>(
+                                                    context: context,
+                                                    builder: (alertContext) {
+                                                      return AlertDialog(
+                                                        shape:
+                                                            RoundedRectangleBorder(
+                                                          borderRadius:
+                                                              BorderRadius.circular(
+                                                            24,
+                                                          ),
+                                                        ),
+                                                        title: const Text(
+                                                          'Modifier le debut du trou ?',
+                                                        ),
+                                                        content: const Text(
+                                                          'Le modifier peut creer un ecart ou un chevauchement dans la chaine des passes de forage. ',
+                                                        ),
+                                                        actions: [
+                                                          TextButton(
+                                                            onPressed: () =>
+                                                                Navigator.of(
+                                                                  alertContext,
+                                                                ).pop(false),
+                                                            child: const Text(
+                                                              'Annuler',
+                                                            ),
+                                                          ),
+                                                          FilledButton(
+                                                            onPressed: () =>
+                                                                Navigator.of(
+                                                                  alertContext,
+                                                                ).pop(true),
+                                                            child: const Text(
+                                                              'Modifier quand meme',
+                                                            ),
+                                                          ),
+                                                        ],
+                                                      );
+                                                    },
+                                                  );
+                                                  if (accepted != true ||
+                                                      !context.mounted) {
+                                                    return;
+                                                  }
+                                                  setModalState(() {
+                                                    drillingFromUnlocked = true;
+                                                  });
+                                                  WidgetsBinding.instance
+                                                      .addPostFrameCallback((_) {
+                                                    if (context.mounted) {
+                                                      drillingFromFocus
+                                                          .requestFocus();
+                                                    }
+                                                  });
+                                                }
+                                              : null,
+                                      readOnly:
+                                          isLockedDrillingFromField &&
+                                          !drillingFromUnlocked,
                                     ),
                                   ),
                                   const SizedBox(width: 12),
@@ -2436,7 +2530,10 @@ class _ProductionScreenState extends ConsumerState<ProductionScreen> {
                                         _showMessage('A est obligatoire.');
                                         return;
                                       }
+                                      // MOVE 50/51 : la distance reste visible
+                                      // mais n'est plus obligatoire.
                                       if (showDistanceField &&
+                                          !isDelayDistanceCode &&
                                           log.distance.text.trim().isEmpty) {
                                         _showMessage(
                                           'Distance est obligatoire.',
@@ -2787,6 +2884,12 @@ class _ProductionScreenState extends ConsumerState<ProductionScreen> {
               );
             },
           ));
+
+    // Le FocusNode du champ De suit le meme cycle de vie que les controllers :
+    // le disposer apres l'animation de fermeture du dialog, dans les deux cas.
+    Future.delayed(const Duration(milliseconds: 400), () {
+      drillingFromFocus.dispose();
+    });
 
     if (shouldSave != true || !mounted) {
       // Le dispose doit attendre la fin de l'animation de fermeture du dialog
@@ -3400,12 +3503,16 @@ class _ProductionScreenState extends ConsumerState<ProductionScreen> {
     List<TextInputFormatter>? inputFormatters,
     bool enabled = true,
     bool readOnly = false,
+    GestureTapCallback? onTap,
+    FocusNode? focusNode,
   }) {
     if (inlineLabel) {
       return TextField(
         controller: controller,
         keyboardType: keyboardType,
         onChanged: enabled ? onChanged : null,
+        onTap: onTap,
+        focusNode: focusNode,
         maxLines: maxLines,
         inputFormatters: inputFormatters,
         enabled: enabled,
@@ -3437,6 +3544,8 @@ class _ProductionScreenState extends ConsumerState<ProductionScreen> {
           controller: controller,
           keyboardType: keyboardType,
           onChanged: enabled ? onChanged : null,
+          onTap: onTap,
+          focusNode: focusNode,
           maxLines: maxLines,
           inputFormatters: inputFormatters,
           enabled: enabled,

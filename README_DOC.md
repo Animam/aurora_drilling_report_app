@@ -16,7 +16,8 @@
 7. [Désinstallation / réinstallation](#7-désinstallation--réinstallation)
 8. [Problèmes fréquents](#8-problèmes-fréquents)
 9. [Utilisation terrain — Ligne de temps](#9-utilisation-terrain--ligne-de-temps)
-10. [Récapitulatif des informations sensibles](#10-récapitulatif-des-informations-sensibles)
+10. [Connexion hors-ligne (multi-comptes)](#10-connexion-hors-ligne-multi-comptes)
+11. [Récapitulatif des informations sensibles](#11-récapitulatif-des-informations-sensibles)
 
 ---
 
@@ -269,6 +270,8 @@ coffre/emplacement cloud privé). Le fichier est exclu de Git
 | Écran s'éteint | Non prévu : l'application maintient l'écran allumé (FLAG_KEEP_SCREEN_ON). Vérifier que la batterie n'est pas vide |
 | « Aucune activité disponible » à l'ajout | Les tâches du projet ne sont pas (ou plus) dans la base locale → relancer la synchronisation / le bootstrap, puis réessayer |
 | Une activité affiche « Activité introuvable » | La tâche Odoo liée n'est plus dans la base locale → ouvrir **Changer l'activité** pour la rattacher à une tâche valide |
+| Un compte ne peut plus se connecter hors-ligne après qu'un autre compte s'est connecté avec internet | Ne doit plus arriver : les comptes sont enregistrés séparément (voir section 10) |
+| En hors-ligne, les informations d'un autre compte s'affichent | L'identité est restaurée par compte ; pour un compte enregistré avant la mise à jour, faire une connexion avec internet une fois (voir section 10) |
 
 ---
 
@@ -294,8 +297,14 @@ récent de la feuille en cours, sinon le dernier trou enregistré du projet.
 ### Forage — correction d'un mettrage déjà saisi
 
 Les passes de forage d'un même trou forment une chaîne : le `A` d'une passe est
-le `De` de la suivante. Le `De` est donc calculé automatiquement et n'est pas
-saisissable.
+le `De` de la suivante. Le `De` est donc rempli automatiquement et **protégé**
+par défaut.
+
+Pour le modifier quand même, toucher le champ `De` : un avertissement indique
+que cela peut créer un écart ou un chevauchement dans la chaîne des passes.
+Après confirmation (« Modifier quand même »), le champ devient saisissable pour
+cette ouverture de l'éditeur ; « Annuler » le laisse verrouillé. L'accord est
+redemandé à chaque réouverture.
 
 Modifier une passe **antérieure** est autorisé, même si une passe plus profonde
 existe déjà sur le même trou. Exemple :
@@ -315,6 +324,25 @@ Le `A` d'une passe ne peut pas dépasser celui de la passe suivante : le message
 bloque la saisie plutôt que de créer des intervalles qui se chevauchent.
 L'ancien blocage « De doit être supérieur ou égal à … » ne s'applique plus aux
 passes antérieures : seul le mettrage réellement précédent est pris en compte.
+
+### Heures — minuit et poste de nuit
+
+Odoo attend une valeur numérique **24:00** pour la fin d'un poste qui se termine
+à minuit. `00:00` serait interprété comme 0.0, donc inférieur à l'heure de début
+du poste de nuit, et refusé à la synchronisation.
+
+Dans le sélecteur, **minuit précis s'affiche `24:00`**. Immédiatement après,
+l'affichage revient à une horloge normale : `00:01`, `00:05`, `00:10`… puis
+`01:00`, etc. Le sélecteur d'un poste de nuit se termine donc par
+`… 23:55, 24:00, 00:05, 00:10 …`.
+
+L'affichage est une horloge, mais la valeur enregistrée garde le décalage du
+poste : minuit = 24.0, `00:05` = 24.083, `08:00` du lendemain = 32.0. C'est
+cette valeur décimale qui est envoyée à Odoo, pas le `0.083` brut de l'horloge.
+
+La règle est identique pour les activités, le personnel et les
+équipements/carburant. Une ancienne ligne enregistrée à `00:00` est
+présélectionnée sur `24:00` dans le sélecteur.
 
 ### Insérer une activité oubliée entre deux activités
 
@@ -348,6 +376,13 @@ Chaque carte de la ligne de temps propose deux actions :
 > « Changer le libellé » = choisir une autre tâche. La synchronisation envoie
 > le code (`item`) et l'identifiant de tâche (`tacheOdooId`), pas un texte libre.
 
+### Distance des activités MOVE (codes 50 et 51)
+
+Pour les activités MOVE des codes **50** et **51**, le champ **Distance**
+(mètres) reste affiché mais est **facultatif** : l'enregistrement n'est plus
+bloqué s'il est vide. Les autres contrôles (horaires, Hole No., De/A) ne
+changent pas.
+
 ### Si une tâche n'existe plus sur la tablette
 
 L'édition s'ouvre quand même (tâche reconstruite depuis le code enregistré) au
@@ -356,7 +391,37 @@ rattacher la ligne à une tâche valide, ou relancer une synchronisation.
 
 ---
 
-## 10. Récapitulatif des informations sensibles
+## 10. Connexion hors-ligne (multi-comptes)
+
+**Règle** : la première connexion d'un compte exige internet. Ensuite, ce compte
+peut se connecter sans réseau pendant **7 jours** après sa dernière connexion
+en ligne.
+
+Plusieurs comptes peuvent être enregistrés sur la même tablette : se connecter
+avec un autre compte avec internet **n'efface pas** les comptes déjà enregistrés.
+Chaque compte garde son propre mot de passe haché (salt + SHA-256), sa propre
+date d'expiration **et sa propre identité** (nom, société, projets) : la connexion
+de `y` ne prolonge pas les 7 jours de `x` et n'affiche pas les informations de `x`
+quand on se connecte avec `y`.
+
+- Les identifiants et l'identité sont stockés dans `offline_auth.json`
+  (format v2, indexé par `(base, login)`). L'ancien format à un seul compte est
+  migré automatiquement, sans perte du compte déjà enregistré.
+- Lors d'une connexion hors-ligne, l'identité du compte saisi est remise dans le
+  cache de portée avant l'ouverture du menu.
+- **Comptes enregistrés avant cette mise à jour** : leur identité n'avait pas été
+  sauvegardée. Ils doivent faire **une connexion avec internet** une seule fois
+  pour l'enregistrer ; sinon le hors-ligne est refusé avec le message « Ce compte
+  doit se connecter une fois avec internet pour enregistrer son identité ».
+  Cela évite d'attribuer des saisies au mauvais utilisateur.
+- Si un compte n'a jamais fait de connexion en ligne, le hors-ligne est refusé
+  avec le message « Une première connexion avec internet est nécessaire ».
+- **Changement de société** : par sécurité, tous les comptes enregistrés sont
+  effacés ; chaque utilisateur devra refaire une connexion avec internet.
+
+---
+
+## 11. Récapitulatif des informations sensibles
 
 À conserver précieusement (coffre, papier, cloud privé) :
 

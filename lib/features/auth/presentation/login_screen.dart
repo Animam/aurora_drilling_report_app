@@ -115,6 +115,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     final companyName = companyData['name']?.toString() ?? '';
     final employeeId = (employeeContext['employee_id'] as num?)?.toInt();
     final employeeName = employeeContext['employee_name']?.toString() ?? '';
+    final assignedProjectIds =
+        (employeeContext['assigned_project_ids'] as List<dynamic>? ?? const [])
+            .map((item) => (item as num).toInt())
+            .toList(growable: false);
     final mobileScopeCache = ref.read(mobileScopeCacheProvider);
     final companyLock = ref.read(tabletCompanyLockProvider);
     final database = ref.read(appDatabaseProvider);
@@ -167,10 +171,20 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
     await ensureReferenceData(ref, bootstrapResult: bootstrapResult);
 
-    // Login online complet et donnees en cache OK → on peut activer le login offline
-    await ref
-        .read(offlineAuthServiceProvider)
-        .saveCredentials(db: db, login: login, password: password);
+    // Login online complet et donnees en cache OK → on peut activer le login
+    // offline, avec l'identite de CE compte pour les connexions sans reseau.
+    await ref.read(offlineAuthServiceProvider).saveCredentials(
+          db: db,
+          login: login,
+          password: password,
+          scope: <String, dynamic>{
+            'company_id': companyId,
+            'company_name': companyName,
+            'employee_id': employeeId,
+            'employee_name': employeeName,
+            'assigned_project_ids': assignedProjectIds,
+          },
+        );
 
     if (!mounted) return;
 
@@ -192,6 +206,18 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     );
 
     if (result == OfflineAuthResult.valid) {
+      // Le cache de portee est global : sans cette restauration, le menu
+      // afficherait l'identite du dernier compte connecte avec internet.
+      final scope = await offlineAuth.scopeFor(db: db, login: login);
+      if (scope == null) {
+        if (mounted) {
+          await _showErrorDialog(
+            'Ce compte doit se connecter une fois avec internet',
+          );
+        }
+        return;
+      }
+      await _restoreOfflineScope(scope);
       if (!mounted) return;
       Navigator.of(context).pushReplacement(
         MaterialPageRoute(builder: (_) => const PostLoginMenuScreen()),
@@ -213,6 +239,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         message =
             'Session hors-ligne expiree (7 jours max sans reconnexion). Veuillez vous reconnecter avec internet.';
         break;
+      case OfflineAuthResult.missingScope:
+        message =
+            'Ce compte doit se connecter une fois avec internet';
+        break;
       case OfflineAuthResult.valid:
         return;
     }
@@ -220,6 +250,35 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     if (mounted) {
       await _showErrorDialog(message);
     }
+  }
+
+  /// Remet le cache de portee global a l'identite du compte qui vient de
+  /// se connecter hors-ligne, avant d'ouvrir le menu.
+  Future<void> _restoreOfflineScope(Map<String, dynamic> scope) async {
+    final companyId = (scope['company_id'] as num?)?.toInt();
+    final companyName = scope['company_name']?.toString() ?? '';
+    final employeeId = (scope['employee_id'] as num?)?.toInt();
+    final employeeName = scope['employee_name']?.toString() ?? '';
+    final assignedProjectIds =
+        (scope['assigned_project_ids'] as List<dynamic>? ?? const [])
+            .map((item) => (item as num?)?.toInt())
+            .whereType<int>()
+            .toList(growable: false);
+
+    if (companyId == null ||
+        employeeId == null ||
+        companyName.isEmpty ||
+        employeeName.isEmpty) {
+      return;
+    }
+
+    await ref.read(mobileScopeCacheProvider).saveScope(
+          companyId: companyId,
+          companyName: companyName,
+          employeeId: employeeId,
+          employeeName: employeeName,
+          assignedProjectIds: assignedProjectIds,
+        );
   }
 
   @override

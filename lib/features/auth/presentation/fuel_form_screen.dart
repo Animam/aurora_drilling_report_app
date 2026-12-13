@@ -296,10 +296,10 @@ class _DrillingFuelFormState extends ConsumerState<DrillingFuelForm> {
             'mobile_uuid': uuid.v4(),
             'compresseur_odoo_id': item.equipmentOdooId,
             'qyt_fuel': double.tryParse(item.qtyFuel.text.trim()) ?? 0.0,
-            'date_d_equi': _parseHour(item.hDebut.text.trim()),
-            'date_f_equi': _parseHour(item.hFin.text.trim()),
-            'date_d_ravi': _parseHour(item.hDebutRavi.text.trim()),
-            'date_f_ravi': _parseHour(item.hFinRavi.text.trim()),
+            'date_d_equi': _persistHour(item.hDebut.text),
+            'date_f_equi': _persistHour(item.hFin.text),
+            'date_d_ravi': _persistHour(item.hDebutRavi.text),
+            'date_f_ravi': _persistHour(item.hFinRavi.text),
           },
         )
         .toList(growable: false);
@@ -339,6 +339,10 @@ class _DrillingFuelFormState extends ConsumerState<DrillingFuelForm> {
   }
 
   String _formatMinutes(int totalMinutes) {
+    // Minuit pile s'affiche 24:00 (attendu par Odoo), puis 00:05, 00:10...
+    if (totalMinutes == 24 * 60) {
+      return '24:00';
+    }
     final normalized = totalMinutes % (24 * 60);
     final hours = (normalized ~/ 60).toString().padLeft(2, '0');
     final minutes = (normalized % 60).toString().padLeft(2, '0');
@@ -347,6 +351,9 @@ class _DrillingFuelFormState extends ConsumerState<DrillingFuelForm> {
 
   String _formatDecimalHour(double value) {
     final totalMinutes = (value * 60).round();
+    if (totalMinutes == 24 * 60) {
+      return '24:00';
+    }
     final hours = (totalMinutes ~/ 60) % 24;
     final minutes = totalMinutes % 60;
     return '${hours.toString().padLeft(2, '0')}:${minutes.toString().padLeft(2, '0')}';
@@ -379,9 +386,15 @@ class _DrillingFuelFormState extends ConsumerState<DrillingFuelForm> {
     return value < shiftStart ? value + 24.0 : value;
   }
 
+  /// Heure horloge (00:05) enregistree avec le decalage du poste (24.083...).
+  double? _persistHour(String text) {
+    final value = _parseHour(text.trim());
+    return value == null ? null : _normalizeForShift(value);
+  }
+
   String _projectStartHour() => _formatDecimalHour(_shiftStartValue());
 
-  String _projectEndHour() => _formatDecimalHour(_shiftEndValue() % 24.0);
+  String _projectEndHour() => _formatDecimalHour(_shiftEndValue());
 
   List<String> _buildAllowedTimes({
     required double minValue,
@@ -442,7 +455,13 @@ class _DrillingFuelFormState extends ConsumerState<DrillingFuelForm> {
       return;
     }
 
-    var selectedIndex = allowedTimes.indexOf(controller.text.trim());
+    var selectedValue = controller.text.trim();
+    if (selectedValue == '00:00' &&
+        !allowedTimes.contains('00:00') &&
+        allowedTimes.contains('24:00')) {
+      selectedValue = '24:00';
+    }
+    var selectedIndex = allowedTimes.indexOf(selectedValue);
     if (selectedIndex < 0) {
       selectedIndex = 0;
     }

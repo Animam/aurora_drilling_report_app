@@ -6,67 +6,87 @@ import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
-/// Stocke localement les credentials du dernier login online reussi
-/// et permet une revalidation offline dans une fenetre de temps limitee.
+import 'offline_auth_store.dart';
+
+/// Stocke localement les credentials de **chaque** compte ayant reussi une
+/// connexion online, et permet une revalidation offline dans une fenetre
+/// de temps limitee.
+///
+/// Chaque compte a son propre salt, son hash, sa date de derniere connexion
+/// online et un instantane de son identite (societe, employe, projets) :
+/// connecter un autre compte avec internet ne retire pas l'acces hors-ligne
+/// des comptes deja enregistres, ne prolonge pas leur expiration, et le
+/// login hors-ligne restaure bien l'identite du compte saisi.
 ///
 /// Fichier stocke : `offline_auth.json` dans le documents directory.
-///
-/// Format :
-/// `{`
-/// `  "db": "aurora_db",`
-/// `  "login": "user@example.com",`
-/// `  "salt": "32 char hex",`
-/// `  "password_hash": "sha256 hex de salt + password",`
-/// `  "last_online_login_at": "2026-07-27T14:32:11.000Z"`
-/// `}`
+/// Format v2 : voir [offline_auth_store.dart]. L'ancien format (un seul
+/// compte a la racine) est migre automatiquement a la lecture.
 class OfflineAuthService {
   static const _fileName = 'offline_auth.json';
 
-  /// Duree de vie de la session offline sans reconnexion online.
+  /// Duree de vie de la session offline sans reconnexion online, par compte.
   static const Duration offlineSessionMaxAge = Duration(days: 7);
 
-  Future<Map<String, dynamic>?> _read() async {
+  Future<Map<String, dynamic>> _readStore() async {
     final file = await _getFile();
     if (!await file.exists()) {
-      return null;
+      return emptyOfflineAuthStore();
     }
     final raw = await file.readAsString();
-    if (raw.trim().isEmpty) {
-      return null;
-    }
-    return Map<String, dynamic>.from(jsonDecode(raw) as Map);
+    return readOfflineAuthStore(raw);
   }
 
+  Future<void> _writeStore(Map<String, dynamic> store) async {
+    final file = await _getFile();
+    await file.writeAsString(jsonEncode(store), flush: true);
+  }
+
+  /// Enregistre (ou met a jour) uniquement le compte courant.
   Future<void> saveCredentials({
     required String db,
     required String login,
     required String password,
+    required Map<String, dynamic> scope,
   }) async {
     final salt = _generateSalt();
     final hash = _hashPassword(password: password, salt: salt);
-    final file = await _getFile();
-    await file.writeAsString(
-      jsonEncode({
-        'db': db,
-        'login': login,
-        'salt': salt,
-        'password_hash': hash,
-        'last_online_login_at': DateTime.now().toUtc().toIso8601String(),
-      }),
-      flush: true,
+    final store = await _readStore();
+    await _writeStore(
+      upsertOfflineAuthAccount(
+        store: store,
+        db: db,
+        login: login,
+        salt: salt,
+        passwordHash: hash,
+        lastOnlineLoginAt: DateTime.now().toUtc().toIso8601String(),
+        scope: scope,
+      ),
     );
   }
 
-  /// Retourne true si les credentials correspondent ET si la session
-  /// n'est pas expiree (7 jours max sans reconnexion online).
+  /// Identite a restaurer avant d'ouvrir le menu apres un login hors-ligne.
+  Future<Map<String, dynamic>?> scopeFor({
+    required String db,
+    required String login,
+  }) async {
+    final store = await _readStore();
+    return offlineAuthScopeFromAccount(
+      findOfflineAuthAccount(store: store, db: db, login: login),
+    );
+  }
+
+  /// Valide les credentials du compte demande, sans toucher aux autres comptes.
   Future<OfflineAuthResult> validateOffline({
     required String db,
     required String login,
     required String password,
   }) async {
-    final data = await _read();
+    final store = await _readStore();
+    final data = findOfflineAuthAccount(store: store, db: db, login: login);
     if (data == null) {
-      return OfflineAuthResult.noCredentialsStored;
+      return offlineAuthAccountCount(store) == 0
+          ? OfflineAuthResult.noCredentialsStored
+          : OfflineAuthResult.credentialsMismatch;
     }
 
     final storedDb = data['db']?.toString() ?? '';
@@ -95,6 +115,10 @@ class OfflineAuthService {
       return OfflineAuthResult.expired;
     }
 
+    if (offlineAuthScopeFromAccount(data) == null) {
+      return OfflineAuthResult.missingScope;
+    }
+
     return OfflineAuthResult.valid;
   }
 
@@ -102,13 +126,11 @@ class OfflineAuthService {
     required String db,
     required String login,
   }) async {
-    final data = await _read();
-    if (data == null) {
-      return false;
-    }
-    return data['db']?.toString() == db && data['login']?.toString() == login;
+    final store = await _readStore();
+    return findOfflineAuthAccount(store: store, db: db, login: login) != null;
   }
 
+  /// Supprime tous les comptes. Utilise lors d'un changement de societe.
   Future<void> clear() async {
     final file = await _getFile();
     if (await file.exists()) {
@@ -141,4 +163,7 @@ enum OfflineAuthResult {
   credentialsMismatch,
   wrongPassword,
   expired,
+  /// Credentials corrects mais identite non enregistree : il faut une
+  /// connexion online pour eviter d'afficher les informations d'un autre compte.
+  missingScope,
 }

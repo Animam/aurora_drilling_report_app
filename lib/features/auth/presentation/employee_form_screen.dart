@@ -276,6 +276,9 @@ class _DrillingStaffFormState extends ConsumerState<DrillingStaffForm> {
       return '';
     }
     final totalMinutes = (value * 60).round();
+    if (totalMinutes == 24 * 60) {
+      return '24:00';
+    }
     final hours = (totalMinutes ~/ 60) % 24;
     final minutes = totalMinutes % 60;
     return '${hours.toString().padLeft(2, '0')}:${minutes.toString().padLeft(2, '0')}';
@@ -310,9 +313,12 @@ class _DrillingStaffFormState extends ConsumerState<DrillingStaffForm> {
 
   String _projectStartHour() => _formatDecimalHour(_shiftStartValue());
 
-  String _projectEndHour() => _formatDecimalHour(_shiftEndValue() % 24.0);
+  String _projectEndHour() => _formatDecimalHour(_shiftEndValue());
 
   String _formatMinutes(int totalMinutes) {
+    if (totalMinutes == 24 * 60) {
+      return '24:00';
+    }
     final normalized = totalMinutes % (24 * 60);
     final hours = (normalized ~/ 60).toString().padLeft(2, '0');
     final minutes = (normalized % 60).toString().padLeft(2, '0');
@@ -373,7 +379,13 @@ class _DrillingStaffFormState extends ConsumerState<DrillingStaffForm> {
       return;
     }
 
-    var selectedIndex = allowedTimes.indexOf(controller.text.trim());
+    var selectedValue = controller.text.trim();
+    if (selectedValue == '00:00' &&
+        !allowedTimes.contains('00:00') &&
+        allowedTimes.contains('24:00')) {
+      selectedValue = '24:00';
+    }
+    var selectedIndex = allowedTimes.indexOf(selectedValue);
     if (selectedIndex < 0) {
       selectedIndex = 0;
     }
